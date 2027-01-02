@@ -83,7 +83,7 @@ func startUsageReceiver(ctx context.Context, cfg providerConfig, stepLog io.Writ
 	secret := rand.Text()
 	path := "/" + secret + usageLogsPath
 	r := &usageReceiver{
-		cli: cfg.name, telemetry: cfg.cli.Telemetry, meter: meter,
+		cli: cfg.cli.Name, telemetry: cfg.cli.Telemetry, meter: meter,
 		endpoint: "http://" + listener.Addr().String() + path, secret: secret,
 		port:   listener.Addr().(*net.TCPAddr).Port,
 		models: map[string]bool{},

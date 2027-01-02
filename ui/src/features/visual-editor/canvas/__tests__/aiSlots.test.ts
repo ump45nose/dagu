@@ -405,6 +405,52 @@ steps:
 `)
       )
     ).toEqual({ name: 'gpt-5', via: 'openai-team', more: 0 });
+    // A step without a provider runs the default agent, and a registered
+    // agent never takes the connection of llm.
+    expect(
+      modelOf(
+        yamlGraph(`
+llm: { connection: openai-team, model: gpt-5 }
+harness: { provider: paired-work }
+harnesses:
+  paired-work: { cli: paired, model: gpt-5-mini }
+steps:
+  - action: agent.run
+    with: { prompt: hi }
+`)
+      )
+    ).toEqual({ name: 'gpt-5-mini', via: 'paired-work', more: 0 });
+    // The model of a registered agent runs on any connection.
+    expect(
+      modelOf(
+        yamlGraph(`
+harnesses:
+  paired-work: { cli: paired, model: gpt-5-mini }
+steps:
+  - action: agent.run
+    with: { provider: paired-work, connection: openai-team, prompt: hi }
+`)
+      )
+    ).toEqual({ name: 'gpt-5-mini', via: 'openai-team', more: 0 });
+    // llm.model is for each step on llm.connection that has no other model.
+    for (const harness of [
+      'provider: paired, connection: openai-team',
+      'provider: paired-work',
+    ]) {
+      expect(
+        modelOf(
+          yamlGraph(`
+llm: { connection: openai-team, model: gpt-5 }
+harness: { ${harness} }
+harnesses:
+  paired-work: { cli: paired, connection: openai-team }
+steps:
+  - action: agent.run
+    with: { prompt: hi }
+`)
+        )
+      ).toEqual({ name: 'gpt-5', via: 'openai-team', more: 0 });
+    }
     // A chat step with no keys of its own takes the whole block.
     expect(
       modelOf(

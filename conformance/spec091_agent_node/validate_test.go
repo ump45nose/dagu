@@ -24,7 +24,7 @@ func TestValidateRejects(t *testing.T) {
 		fixture string
 		message []string
 	}{
-		{"invalid_no_provider.yaml", []string{"field 'with.provider': agent.run needs a provider; it names the CLI provider"}},
+		{"invalid_no_provider.yaml", []string{"field 'with.provider': agent.run needs a provider; set it on the step, or set the default agent in harness.provider of the DAG or the base config"}},
 		{"invalid_chat_provider.yaml", []string{unknownProvider}},
 		{"invalid_unknown_provider.yaml", []string{unknownProvider}},
 		// A key that needs a capability that the provider lacks fails.

@@ -77,6 +77,8 @@ own result passes.
 - **Agent CLI**: a coding agent that runs as a command-line program.
 - **Built-in CLI**: an agent CLI that Dagu knows by name, such as `claude`.
 - **Provider**: the agent that a step names in the key `provider`.
+- **Registered agent**: a name for a built-in CLI and one login of it, such as `claude-work`
+  ([Spec 067](067-harness.md#registered-agents)).
 - **Attempt**: one run of the agent for a step. A step makes one attempt, and one more for each
   entry of `fallback` that it needs. A retry of the step starts again with a new attempt.
 - **Turn**: one request of the agent to its model. An agent that calls a tool needs another turn to
@@ -95,7 +97,7 @@ The step has `action: agent.run`. Its `with` takes these keys:
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `provider` | string | Required. The agent to run. See [Choosing a provider](#choosing-a-provider). |
+| `provider` | string | The agent to run. Without it, the step runs the [default agent](#default-agent). See [Choosing a provider](#choosing-a-provider). |
 | `connection`, `model`, `effort` | string | The model connection, the model and how hard the model thinks. See [Model](#model). |
 | `prompt` | string | The task. The step has either `prompt` or `prompt_files`. |
 | `prompt_files` | list | Files whose text is the task, as in [Spec 067](067-harness.md#prompt-files). |
@@ -146,7 +148,8 @@ agents. The name decides how Dagu works with the agent:
 | --- | --- |
 | `antigravity`, `claude`, `cline`, `codex`, `copilot`, `deepseek`, `droid`, `gemini`, `goose`, `kilo`, `kimi`, `opencode`, `pi`, `qwen` | [Driven provider](#driven-providers) |
 | `aider`, `amp`, `cursor`, `grok`, `kiro`, `omp` | [Text agent](#text-agents-and-acp-agents) |
-| An entry of `harnesses` with no `protocol` | [Text agent](#text-agents-and-acp-agents) |
+| An entry of `harnesses` with `cli`, a [registered agent](067-harness.md#registered-agents) | That of its CLI |
+| An entry of `harnesses` with `binary` and no `protocol` | [Text agent](#text-agents-and-acp-agents) |
 | An entry of `harnesses` with `protocol: acp` | [ACP agent](#text-agents-and-acp-agents) |
 
 An entry of `harnesses` that has the name of a built-in CLI replaces it.
@@ -164,6 +167,39 @@ DAG fails validation:
 
 ```text
 the provider "<name>" selects another agent in this DAG than in its base config
+```
+
+### Default agent
+
+A step without `provider` runs the agent of the block `harness`, in the DAG or in the base config
+([Spec 067](067-harness.md#defaults-for-a-dag)):
+
+```yaml
+harness:
+  provider: claude
+  model: sonnet
+  args: ["--verbose"]
+
+steps:
+  - id: review
+    action: agent.run
+    with:
+      prompt: Review the last release.
+```
+
+Such a step takes `provider`, `connection`, `model`, `effort` and `fallback` from the block. A key of the
+step replaces that of the block, and `fallback: []` leaves the step without a fallback. The step never
+takes `args` or another option, because an option can give the agent more than the step allows. The step in
+this example runs `claude` with the model `sonnet`, and without `--verbose`.
+
+A step with `provider` takes nothing from the block.
+
+What the step takes must be valid for `agent.run`. An entry of `fallback` with `args` is a validation error,
+for example. The error names the key in the block, and what to set on the step instead. Without a default
+agent, the step fails validation too:
+
+```text
+field 'with.provider': agent.run needs a provider; set it on the step, or set the default agent in harness.provider of the DAG or the base config
 ```
 
 ### Driven providers
@@ -242,13 +278,18 @@ but never the key. The connection and the model come from the step, or from the 
 [Spec 093](093-model-connections.md#keys) defines the order, and the effort levels that each CLI
 accepts.
 
-With no connection from either place:
+A [registered agent](067-harness.md#registered-agents) can have a connection, a model and an effort of its own,
+which apply when the step sets none. It never uses `llm.connection`.
+
+With no connection from any of these places:
 
 - `antigravity`, `claude` and `codex` run on the sign-in that the CLI has on the host.
   [Spec 093](093-model-connections.md#the-own-sign-in-with-agentrun) defines what such a step needs.
 - Any other driven provider and `aider` fail validation with `connection_required`. This includes `copilot`
   and `droid`, also when they have an [agent key](067-harness.md#agent-keys), and `antigravity`, `claude` and
   `codex` in a sandbox.
+- A registered agent such as `claude-work` runs on a [login of its own](067-harness.md#the-login-of-an-agent).
+  Without one, its attempt fails with `auth_required`.
 
 Every other provider always runs on its own sign-in, which for `amp` can be its agent key. Where the
 configuration sets `ai.require_connections: true`, a step on an own sign-in fails with
@@ -616,8 +657,8 @@ steps:
 
 An entry has the required key `provider`, and can have `connection`, `model`, `effort` and `args`.
 It does not take these four from the step, since a model name of one provider means nothing to
-another. It can take the connection and the model of the `llm` block of the DAG. Every other key of
-the step applies to each entry.
+another. It can take the connection and the model of its [registered agent](#model), or of the `llm` block
+of the DAG. Every other key of the step applies to each entry.
 
 Two validation rules follow:
 
@@ -876,8 +917,10 @@ sit.
 
 **Form.** The form has the sections Model, System message, Prompt, Tools, Skills, Limits and Output.
 
-- The list of providers has every built-in CLI. The field also accepts the name of an entry of
-  `harnesses`.
+- The list of providers has the registered agents of the DAG and of the base config first, and then every
+  built-in CLI. An agent with the name of its CLI stays among the CLIs. The field also accepts the name of
+  another entry of `harnesses`. Empty, it names the default agent. A new step has no `provider` when there
+  is one.
 - Tools offers only the built-in tools that the provider has. Those that turn on only together switch
   together. It offers no MCP servers for a provider without an MCP gateway.
 - Limits has `max_tool_iterations` and `max_tool_calls`.

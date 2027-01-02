@@ -138,6 +138,8 @@ export const MODEL_SECTIONS: Record<ModelAction, readonly string[]> = {
   ],
 };
 
+type Translate = (text: string, values?: Record<string, string>) => string;
+
 const MODEL_TITLES: Record<string, string> = {
   [PROVIDER_PROPERTY]: 'Agent CLI',
   [CONNECTION_PROPERTY]: 'Connection',
@@ -156,13 +158,15 @@ const MODEL_FIELDS: Record<string, UiSchema> = {
  * Forms) over entries, the uiSchema of its config without the section: the
  * Agent CLI of a CLI step, then the connection, model, and effort fields,
  * together where the first of them stands. Each field keeps its entry in
- * entries for a step that takes no model connection.
+ * entries for a step that takes no model connection. An empty Agent CLI
+ * names defaultAgent, which the step then runs.
  */
 function modelSectionUiSchema(
   action: ModelAction,
   properties: string[],
   entries: UiSchema,
-  translate: (text: string) => string
+  translate: Translate,
+  defaultAgent: string | undefined
 ): UiSchema {
   const section = MODEL_SECTIONS[action].filter((name) =>
     properties.includes(name)
@@ -177,7 +181,14 @@ function modelSectionUiSchema(
     if (name === PROVIDER_PROPERTY) {
       // The provider of a chat step is one of its old keys, not a CLI.
       if (action !== 'chat.completion') {
-        uiSchema[name] = plain;
+        uiSchema[name] = defaultAgent
+          ? {
+              ...plain,
+              'ui:placeholder': translate('Default agent: {name}', {
+                name: defaultAgent,
+              }),
+            }
+          : plain;
       }
       continue;
     }
@@ -219,14 +230,16 @@ const SYSTEM_PROPERTY = 'system';
  * the select widgets of the theme. Nested objects, and the objects of
  * arrays, get their own entries. The config of a model step, by action,
  * gets its Model section (`modelSectionUiSchema`), whose titles translate
- * renders in the reader's language. The system message of agent.run and
- * chat.completion is a text area.
+ * renders in the reader's language, and where an empty Agent CLI names
+ * defaultAgent, the default agent of the DAG. The system message of
+ * agent.run and chat.completion is a text area.
  */
 export function buildUiSchema(
   withSchema: JSONSchema,
   connectionPattern?: string,
   action?: string,
-  translate: (text: string) => string = (text) => text
+  translate: Translate = (text) => text,
+  defaultAgent?: string
 ): UiSchema {
   const uiSchema: UiSchema = {};
   const connectionUse = connectionPattern
@@ -251,7 +264,13 @@ export function buildUiSchema(
   if (action !== undefined && isModelAction(action)) {
     Object.assign(
       uiSchema,
-      modelSectionUiSchema(action, properties, uiSchema, translate)
+      modelSectionUiSchema(
+        action,
+        properties,
+        uiSchema,
+        translate,
+        defaultAgent
+      )
     );
   }
   if (

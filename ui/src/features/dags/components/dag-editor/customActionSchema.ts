@@ -9,6 +9,11 @@ import {
   applyConnectionCompletion,
   type EditorConnectionHint,
 } from './connectionSchema';
+import {
+  harnessNames,
+  readHarnesses,
+  type InheritedHarness,
+} from './harnesses';
 
 export interface EditorLegacyDefinitionHint {
   name: string;
@@ -29,7 +34,7 @@ export interface ExtractCustomDefinitionHintsResult {
   ok: boolean;
   legacyDefinitions: EditorLegacyDefinitionHint[];
   actions: EditorCustomActionHint[];
-  /** Names of the custom harnesses that the document defines, sorted. */
+  /** Names of the agents of `harnesses` (`harnessNames`). */
   harnesses: string[];
 }
 
@@ -40,6 +45,7 @@ const localLegacyDefinitionSchemaDefinitionsKey =
   'legacyDefinitionInputSchemas';
 const localCustomActionSchemaDefinitionsKey = 'customActionInputSchemas';
 const harnessProviderDefinitionKey = 'harnessProvider';
+const agentRunConfigDefinitionKey = 'agentRunActionConfig';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -156,26 +162,28 @@ function buildCustomActionEnumBranch(
 }
 
 /**
- * Adds the custom harnesses of the document to the names that the harness
- * provider fields suggest, after the built-in providers. A dereferenced
- * schema holds a copy of the provider definition at each field.
+ * Adds harnesses, the names of the agents of `harnesses`, to those that the
+ * provider fields of harness.run and agent.run suggest, before the built-in
+ * providers. A dereferenced schema holds a copy of the definition of a
+ * provider at each field.
  */
 function augmentHarnessProviderSchema(schema: JSONSchema, harnesses: string[]) {
-  const definition = schema.definitions?.[harnessProviderDefinitionKey];
-  if (!isRecord(definition) || !Array.isArray(definition.anyOf)) {
-    return;
-  }
+  const definitions = [
+    schema.definitions?.[harnessProviderDefinitionKey],
+    schema.definitions?.[agentRunConfigDefinitionKey]?.properties?.provider,
+  ].filter((definition) => Array.isArray(definition?.anyOf));
   const listed = new Set(
-    definition.anyOf.flatMap((entry) =>
-      isRecord(entry) && Array.isArray(entry.enum) ? entry.enum : []
+    definitions.flatMap((definition) =>
+      definition!.anyOf!.flatMap((entry) => entry.enum ?? [])
     )
   );
   const names = harnesses.filter((name) => !listed.has(name));
-  if (names.length === 0) {
+  if (definitions.length === 0 || names.length === 0) {
     return;
   }
-  const branchCount = definition.anyOf.length;
-  const definitionText = JSON.stringify(definition);
+  const definitionTexts = new Set(
+    definitions.map((definition) => JSON.stringify(definition))
+  );
   // The schema shares an object at each of its uses: each is seen once.
   const seen = new WeakSet<object>();
   const visit = (node: unknown) => {
@@ -193,17 +201,17 @@ function augmentHarnessProviderSchema(schema: JSONSchema, harnesses: string[]) {
     const branches = node.anyOf;
     if (
       Array.isArray(branches) &&
-      branches.length === branchCount &&
-      JSON.stringify(node) === definitionText
+      isRecord(branches[0]) &&
+      Array.isArray(branches[0].enum) &&
+      definitionTexts.has(JSON.stringify(node))
     ) {
       node.anyOf = [
-        branches[0],
         {
           type: 'string',
           enum: names,
-          description: 'Custom harness declared in harnesses.',
+          description: 'Agent declared in harnesses.',
         },
-        ...branches.slice(1),
+        ...branches,
       ];
       return;
     }
@@ -213,8 +221,8 @@ function augmentHarnessProviderSchema(schema: JSONSchema, harnesses: string[]) {
 }
 
 /**
- * Gives the schema with the custom harnesses of the document among the
- * names that the harness provider fields suggest, or the same schema when
+ * Gives the schema with harnesses, the names of the agents of `harnesses`,
+ * among those that the provider fields suggest, or the same schema when
  * there are none.
  */
 export function withLocalHarnesses(
@@ -593,24 +601,22 @@ export function toInheritedCustomActionHints(
   return actions;
 }
 
-function parseLocalHarnessNames(document: Record<string, unknown>): string[] {
-  const harnesses = document.harnesses;
-  if (!isRecord(harnesses)) {
-    return [];
-  }
-  // A null entry removes an inherited harness: it names none.
-  return Object.entries(harnesses)
-    .filter(([, definition]) => isRecord(definition))
-    .map(([name]) => name.trim())
-    .filter((name) => name !== '')
-    .sort();
-}
-
+/**
+ * The definitions of the document, with the registered agents of inherited,
+ * those of its base config, among the harnesses.
+ */
 export function extractLocalCustomDefinitionHints(
-  yamlContent: string
+  yamlContent: string,
+  inherited?: InheritedHarness
 ): ExtractCustomDefinitionHintsResult {
+  const none = {
+    ok: true,
+    legacyDefinitions: [],
+    actions: [],
+    harnesses: harnessNames(readHarnesses(undefined, inherited)),
+  };
   if (!yamlContent.trim()) {
-    return { ok: true, legacyDefinitions: [], actions: [], harnesses: [] };
+    return none;
   }
 
   // The DAG is the first document of the file; local sub-DAGs can follow.
@@ -626,14 +632,14 @@ export function extractLocalCustomDefinitionHints(
   }
 
   if (!isRecord(document)) {
-    return { ok: true, legacyDefinitions: [], actions: [], harnesses: [] };
+    return none;
   }
 
   return {
     ok: true,
     legacyDefinitions: parseLocalLegacyDefinitionHints(document),
     actions: parseLocalCustomActionHints(document),
-    harnesses: parseLocalHarnessNames(document),
+    harnesses: harnessNames(readHarnesses(document.harnesses, inherited)),
   };
 }
 

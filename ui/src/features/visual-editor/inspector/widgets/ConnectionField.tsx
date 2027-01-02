@@ -663,9 +663,16 @@ function fallbackText(
 ): string | null {
   switch (fallback.kind) {
     case 'llm':
-      return ts('Namespace default ({name})', { name: fallback.name });
+      return fallback.agent
+        ? ts('Connection of {agent} ({name})', {
+            agent: fallback.agent,
+            name: fallback.name,
+          })
+        : ts('Namespace default ({name})', { name: fallback.name });
     case 'sign-in':
-      return ts("The CLI's own sign-in");
+      return fallback.agent
+        ? ts('The login of {agent}', { agent: fallback.agent })
+        : ts("The CLI's own sign-in");
     case 'provider':
       return ts("No connection: the step's provider settings");
     case 'required':

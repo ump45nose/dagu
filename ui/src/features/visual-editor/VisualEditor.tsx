@@ -25,6 +25,11 @@ import {
 import ConfirmDialog from '@/components/ui/confirm-dialog';
 import { IconButton } from '@/components/ui/icon-button';
 import { withLocalHarnesses } from '@/features/dags/components/dag-editor/customActionSchema';
+import {
+  harnessNames,
+  type Harnesses,
+  type InheritedHarness,
+} from '@/features/dags/components/dag-editor/harnesses';
 import { NoticeLine } from '@/features/dags/components/dag-editor/NoticeLine';
 import { useSchema } from '@/contexts/SchemaContext';
 import { useCliProviders } from '@/hooks/useCliProviders';
@@ -194,8 +199,8 @@ export interface VisualEditorProps extends EditorHostProps {
   canvasOverlay?: ReactNode;
   /** Inherited and local custom actions, for the palette and the forms. */
   customActions: EditorCustomActionHint[];
-  /** Custom harnesses of the document, which the provider fields suggest. */
-  harnesses?: string[];
+  /** The default agent and the registered agents of the base config. */
+  inheritedHarness?: InheritedHarness;
   /**
    * The connections of the DAG's workspace, read once by the host, which
    * the connection fields of the forms offer. Absent: they take text.
@@ -309,7 +314,7 @@ const STRIPED_CANVAS =
 
 const HANDLER_PREFIX = 'handler_on.';
 const NO_AGENT_RUN: AgentRunInfo = { iterations: 0, calls: {}, tasks: {} };
-const NO_HARNESSES: string[] = [];
+const NO_HARNESSES: Harnesses = { agents: {}, custom: [] };
 
 /** The bottom edge of a box in its parent, in px; 0 without a box. */
 function useBoxBottom(box: HTMLElement | null): number {
@@ -449,7 +454,7 @@ export function VisualEditor(props: VisualEditorProps): ReactElement {
     savedText,
     canvasOverlay,
     customActions,
-    harnesses = NO_HARNESSES,
+    inheritedHarness,
     connections,
     yamlEditorRef,
     yamlVisible = false,
@@ -511,7 +516,11 @@ export function VisualEditor(props: VisualEditorProps): ReactElement {
   const { schema } = useSchema();
   const details = validation?.dag;
   const inheritedType = validation?.inheritedType ?? details?.type;
-  const { model, frozen, sync } = useDocModel(text, inheritedType);
+  const { model, frozen, sync } = useDocModel(
+    text,
+    inheritedType,
+    inheritedHarness
+  );
 
   const names = useMemo(
     () => resolveStepNames(model, details),
@@ -522,16 +531,22 @@ export function VisualEditor(props: VisualEditorProps): ReactElement {
     [model, validation?.issues, names]
   );
   const newStepSandboxes = validation?.newStepSandboxes;
+  const defaultAgent = model.modelDefaults?.harness?.provider;
   const catalog = useMemo(
     () =>
       buildActionCatalog(schema ?? {}, customActions, {
         dagHasLLM: model.hasLLM,
+        defaultAgent,
         sandboxes: newStepSandboxes,
       }),
-    [schema, customActions, model.hasLLM, newStepSandboxes]
+    [schema, customActions, model.hasLLM, defaultAgent, newStepSandboxes]
+  );
+  // As text, so that an edit that leaves the names alone keeps the schema.
+  const harnesses = JSON.stringify(
+    harnessNames(model.modelDefaults?.harnesses ?? NO_HARNESSES)
   );
   const formSchema = useMemo(
-    () => withLocalHarnesses(schema ?? {}, harnesses),
+    () => withLocalHarnesses(schema ?? {}, JSON.parse(harnesses) as string[]),
     [schema, harnesses]
   );
   // 'latest' is the newest run at the last read; RunBar can choose another

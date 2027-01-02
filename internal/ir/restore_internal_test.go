@@ -34,7 +34,6 @@ var restoredFields = map[string]bool{
 	"RuntimeResolved":    true,
 	"RootEnvSpan":        true,
 	"Harness":            true,
-	"Harnesses":          true,
 	"Kubernetes":         true,
 	"WorkingDirExplicit": true,
 }

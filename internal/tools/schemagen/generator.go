@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package schemagen writes the parts of the DAG schema that derive from the
-// built-in agent CLIs: the provider names of harness.run and agent.run, the
-// keys of agent.run that each CLI lacks, and the built-in tools that it
-// turns on, alone or together. It also writes the table of the CLIs in the
-// skill reference. Every other part of the schema and of the reference is
-// written by hand.
+// built-in agent CLIs: their names, the keys of agent.run that each CLI
+// lacks, and the built-in tools that it turns on, alone or together. It also
+// writes the table of the CLIs in the skill reference. Every other part of
+// the schema and of the reference is written by hand.
 package schemagen
 
 import (
@@ -39,6 +38,7 @@ type part struct {
 // parts are the values of the schema that the generator writes.
 var parts = []part{
 	{pointer: "/definitions/harnessProvider/anyOf/0/enum", value: providerNames},
+	{pointer: "/definitions/harnessRegisteredAgent/properties/cli/enum", value: providerNames},
 	{pointer: "/definitions/agentRunActionConfig/properties/provider/anyOf/0/enum", value: providerNames},
 	{pointer: "/definitions/agentRunProviderRules/allOf", value: providerRules, expand: 2},
 }

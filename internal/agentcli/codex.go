@@ -26,6 +26,15 @@ import (
 func init() {
 	define(CLI{
 		Name: "codex",
+		// codex exec reads its key from CODEX_API_KEY, not from
+		// OPENAI_API_KEY.
+		KeyEnv: "CODEX_API_KEY",
+		// codex takes the token, and workload identity federation, before
+		// auth.json. With a part of the federation alone, it fails.
+		CredentialEnv: []string{"CODEX_ACCESS_TOKEN", "OPENAI_FEDERATION_RULE_ID"},
+		CredentialPartEnv: []string{
+			"OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_IDENTITY_TOKEN_SOURCE", "OPENAI_SPIFFE_AUDIENCE", "OPENAI_SPIFFE_ID",
+		},
 		Harness: Invocation{
 			Binary: "codex", PrefixArgs: []string{"exec"}, WorkDirOption: "cd",
 			Prompt:   Prompt{Mode: ir.HarnessPromptModeArg},
@@ -88,13 +97,8 @@ func init() {
 				"dangerouslybypassapprovalsandsandbox", "askforapproval", "sandbox", "approveforme", "approvalsreviewer",
 				"config", "profile",
 			},
-			Release: &codexRelease,
-			// codex exec reads its key from CODEX_API_KEY, not from
-			// OPENAI_API_KEY.
+			Release:     &codexRelease,
 			NotSignedIn: "Not logged in. Run `codex login`",
-			KeyEnv:      "CODEX_API_KEY",
-			// codex takes the token before auth.json.
-			CredentialEnv: []string{"CODEX_ACCESS_TOKEN"},
 			// codex replaces auth.json under a lock beside the file that
 			// a link leads to, and keeps the link.
 			SignIn: &SignIn{
@@ -205,8 +209,8 @@ func codexSignInEnvironment(env []string, workDir, home string) ([]string, error
 	file := filepath.Join(userHome, codexSignInFile)
 	switch _, err := os.Stat(file); {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, fmt.Errorf("codex has no sign-in file: %w; run `codex login` as the user that runs Dagu, or set connection; "+
-			"an agent.run step cannot use a sign-in in the system keychain", err)
+		return nil, fmt.Errorf("codex has no sign-in file: %w; %s; "+
+			"an agent.run step cannot use a sign-in in the system keychain", err, registry["codex"].Agent.SignIn.Advice(env))
 	case err != nil:
 		return nil, fmt.Errorf("find the sign-in of codex: %w", err)
 	}

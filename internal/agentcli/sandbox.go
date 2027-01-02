@@ -24,15 +24,9 @@ type Sandbox struct {
 	// lacks the CLI, or nil when Dagu adds none.
 	Release *Release
 	// NotSignedIn is what the CLI prints when it has no sign-in and no key,
-	// or "" when it does not tell that apart from other failures.
+	// or "" when it does not tell that apart from other failures. It is set
+	// for a CLI with a KeyEnv alone, which the error of the step names.
 	NotSignedIn string
-	// KeyEnv is the variable in which the CLI finds its API key, which the
-	// error of a CLI without a sign-in names. It is set with NotSignedIn.
-	KeyEnv string
-	// CredentialEnv names the other variables by which a step gives the
-	// CLI a credential of its own instead of a sign-in: a token, or the
-	// choice of a provider of the model that has credentials of its own.
-	CredentialEnv []string
 	// SignIn is how a person signs the CLI in once for the steps of a
 	// namespace on a host, or nil for a CLI that a person signs in inside a
 	// named sandbox. It is set with NotSignedIn.
@@ -70,14 +64,6 @@ type SignIn struct {
 	// to open in a browser anywhere, and then takes the code that the page
 	// shows, or waits until the code that it shows is entered there.
 	Args []string
-}
-
-// CredentialVars returns the variables by which a step gives a CLI with a
-// sign-in a credential of its own: its key, those of CredentialEnv, and
-// those of FolderVars. A command of a step that sets one gets no sign-in
-// that Dagu keeps.
-func (s *Sandbox) CredentialVars() []string {
-	return slices.Concat([]string{s.KeyEnv}, s.CredentialEnv, s.SignIn.FolderVars())
 }
 
 // FolderVars returns the variables by which the CLI finds the folder of its

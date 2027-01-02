@@ -1,0 +1,26 @@
+type: graph
+working_dir: .
+sandbox: { image: mirror.gcr.io/library/alpine:3.22, name: agents }
+params:
+  - STUBS: ""
+env:
+  - PATH: ${STUBS}:/usr/local/bin:/usr/bin:/bin
+harnesses:
+  claude-work: { cli: claude }
+  codex-work: { cli: codex }
+  codex-none: { cli: codex }
+steps:
+  # A person signed codex in in the named sandbox.
+  - id: own_sign_in
+    run: mkdir -p /root/.codex && echo "codex of the sandbox" > /root/.codex/auth.json
+  - id: claude_work
+    action: harness.run
+    with: { provider: claude-work, prompt: Fix the tests. }
+  - id: codex_work
+    depends: own_sign_in
+    action: harness.run
+    with: { provider: codex-work, prompt: Fix the tests. }
+  - id: codex_none
+    depends: own_sign_in
+    action: harness.run
+    with: { provider: codex-none, prompt: Fix the tests., fallback: [{ provider: codex-work }] }

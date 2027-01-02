@@ -35,7 +35,7 @@ func agentKeys(t *testing.T, value string, agents ...string) agentkey.Store {
 	require.NoError(t, err)
 	keys := store.NewAgentKeyStore(testutil.NewMemoryBackend().Collection(persis.CollectionAgentKeys), enc)
 	for _, agent := range agents {
-		key, err := agentkey.New(agent, value)
+		key, err := agentkey.New(agentkey.Agents(nil), agent, value)
 		require.NoError(t, err)
 		require.NoError(t, keys.Set(t.Context(), key))
 	}
@@ -48,7 +48,7 @@ func agentStep(config map[string]any) ir.Step {
 
 // newKeyRun returns a client of a coordinator, and the request of worker-1 for
 // the key of amp, whose attempt runs dag in a namespace that keeps a key for
-// amp, copilot, and amp-team, another name of the CLI amp.
+// amp, copilot, and the registered agent amp-team.
 func newKeyRun(t *testing.T, dag *ir.DAG) (coordinator.AgentKeyClient, *coordinatorv1.ResolveAgentKeyRequest) {
 	t.Helper()
 	ctx := context.Background()
@@ -99,7 +99,8 @@ func newKeyRun(t *testing.T, dag *ir.DAG) (coordinator.AgentKeyClient, *coordina
 func TestResolveAgentKey(t *testing.T) {
 	t.Parallel()
 	client, request := newKeyRun(t, &ir.DAG{
-		Name: "review",
+		Name:      "review",
+		Harnesses: ir.HarnessDefinitions{"amp-team": {Agent: &ir.RegisteredAgent{CLI: "amp"}}},
 		Steps: []ir.Step{
 			agentStep(map[string]any{"provider": "copilot", "connection": "main"}),
 			agentStep(map[string]any{"provider": "amp-team"}),
@@ -116,7 +117,7 @@ func TestResolveAgentKey(t *testing.T) {
 	}{
 		"agent of the run":        {change: func(*coordinatorv1.ResolveAgentKeyRequest) {}, want: "of-weather"},
 		"agent of a child":        {change: func(r *coordinatorv1.ResolveAgentKeyRequest) { r.DagName = "child" }, want: "of-weather"},
-		"other name of a CLI":     {change: func(r *coordinatorv1.ResolveAgentKeyRequest) { r.Agent = "amp-team" }, want: "of-weather"},
+		"registered agent":        {change: func(r *coordinatorv1.ResolveAgentKeyRequest) { r.Agent = "amp-team" }, want: "of-weather"},
 		"agent on a connection":   {change: func(r *coordinatorv1.ResolveAgentKeyRequest) { r.Agent, r.Cli = "copilot", "copilot" }, code: codes.PermissionDenied},
 		"no key in the namespace": {change: func(r *coordinatorv1.ResolveAgentKeyRequest) { r.Agent, r.Cli = "droid", "droid" }},
 		"key of another CLI":      {change: func(r *coordinatorv1.ResolveAgentKeyRequest) { r.Cli = "droid" }, code: codes.FailedPrecondition},

@@ -3176,7 +3176,7 @@ export interface paths {
         };
         /**
          * List the sign-ins of agent CLIs
-         * @description Lists the agent CLIs that a person can sign in for the agent steps of a namespace, and whether each has a sign-in for that namespace on a host, that of the server unless host names another, as dagu sandbox sign-in does. A person signs a CLI in through the web terminal, with the query parameter signIn. Any caller who can see the DAGs of the namespace.
+         * @description Lists the agent CLIs that a person can sign in for the agent steps of a namespace, and the registered agents that are signed in, and whether each has a sign-in for that namespace on a host, that of the server unless host names another, as dagu sandbox sign-in does. A person signs a CLI in through the web terminal, with the query parameter signIn. Any caller who can see the DAGs of the namespace.
          */
         get: operations["listSandboxSignIns"];
         put?: never;
@@ -6236,7 +6236,7 @@ export interface paths {
         };
         /**
          * List agents
-         * @description Lists the agents whose key this server can keep, in name order, and tells which of them have one. An agent is a name for an agent CLI and one login. Needs viewer or above in the namespace.
+         * @description Lists the agents whose key this server can keep, in name order, and tells which of them have one. An agent is a name for an agent CLI and one login: that of the CLI, or an entry of harnesses with cli in the base config of the namespace. Needs viewer or above in the namespace.
          */
         get: operations["listAgents"];
         put?: never;
@@ -6269,7 +6269,7 @@ export interface paths {
         post?: never;
         /**
          * Remove the key of an agent
-         * @description Deletes the key here, and the steps of the agent run on the login that its CLI has. The key stays valid at its vendor until it is revoked there. Needs manager or above in the namespace.
+         * @description Deletes the key here. The steps of the agent then run on the next login that they have, or fail without one. The key stays valid at its vendor until it is revoked there. Needs manager or above in the namespace.
          */
         delete: operations["deleteAgentKey"];
         options?: never;
@@ -9295,6 +9295,29 @@ export interface components {
             inheritedLegacyDefinitions: components["schemas"]["InheritedLegacyDefinitionHint"][];
             /** @description Custom actions inherited from base config and available to the current DAG */
             inheritedCustomActions?: components["schemas"]["InheritedCustomActionHint"][];
+            inheritedHarness?: components["schemas"]["InheritedHarnessHint"];
+        };
+        /** @description Agents inherited from base config and available to the current DAG */
+        InheritedHarnessHint: {
+            /** @description Default agent, harness.provider of base config */
+            provider?: string;
+            /** @description Model connection of the default agent, harness.connection of base config */
+            connection?: string;
+            /** @description Model of the default agent, harness.model of base config */
+            model?: string;
+            /** @description Registered agents, the entries of harnesses with cli in base config */
+            agents: components["schemas"]["InheritedAgentHint"][];
+        };
+        /** @description Registered agent inherited from base config */
+        InheritedAgentHint: {
+            /** @description Name that a step sets as its provider */
+            name: string;
+            /** @description Built-in CLI of the agent */
+            cli: string;
+            /** @description Model connection that is the login of the agent */
+            connection?: string;
+            /** @description Model of a step that sets none */
+            model?: string;
         };
         /** @description Resolved editor hint for an inherited custom action */
         InheritedCustomActionHint: {
@@ -10086,9 +10109,9 @@ export interface components {
             /** @description ID of a namespace other than the default one, on the host of a worker, where dagu sandbox sign-in names the namespace by it: the registry of that host need not hold the namespace */
             namespaceId?: string;
         };
-        /** @description An agent CLI that a person can sign in for the agent steps of a namespace that run it without a model connection or its API key */
+        /** @description An agent CLI, or a registered agent of one, that a person can sign in for the agent steps of a namespace that run it without a model connection or its API key */
         SandboxSignIn: {
-            /** @description Name of the agent CLI, as the provider of a step names it */
+            /** @description Name of the agent CLI or registered agent, as the provider of a step names it */
             cli: string;
             /** @description Whether the CLI has a sign-in for the namespace on the host */
             signedIn: boolean;
@@ -10102,7 +10125,7 @@ export interface components {
         };
         /** @description An agent CLI that a sandboxed step of a run runs without a model connection, a credential of its own, or a sign-in */
         MissingSignIn: {
-            /** @description Name of the agent CLI, as the provider of a step names it */
+            /** @description Name of the agent CLI or registered agent, as the provider of a step names it */
             cli: string;
             /** @description Name of the first step that runs it so */
             step: string;
@@ -24529,7 +24552,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The agent CLIs, by name */
+            /** @description The agent CLIs and registered agents, by name */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -24567,7 +24590,7 @@ export interface operations {
                 host?: components["parameters"]["SandboxHostId"];
                 /** @description Name of the namespace of the sign-ins; the default namespace when omitted */
                 namespace?: components["parameters"]["SandboxSignInNamespace"];
-                /** @description Name of the agent CLI, as the list of sign-ins gives it */
+                /** @description Name of the agent CLI or registered agent, as the list of sign-ins gives it */
                 cli: string;
             };
             header?: never;

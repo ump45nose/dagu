@@ -16,6 +16,7 @@ import type {
   EditorConnections,
 } from '@/features/dags/components/dag-editor/connectionSchema';
 import type { EditorCustomActionHint } from '@/features/dags/components/dag-editor/customActionSchema';
+import type { Harnesses } from '@/features/dags/components/dag-editor/harnesses';
 
 export type ApiDAGDetails = components['schemas']['DAGDetails'];
 export type ApiStep = components['schemas']['Step'];
@@ -136,13 +137,13 @@ export interface ModelDefaults {
     replacesConnection: boolean;
     block?: Record<string, unknown>;
   };
-  /** The literal `provider`, `connection`, and `model` of the `harness` block. */
-  harness?: { provider?: string; connection?: string; model?: string };
   /**
-   * The names of the custom harnesses of `harnesses`, without those set to
-   * null, which restore a built-in CLI.
+   * The literal `provider`, which is the default agent, `connection`, and
+   * `model` of the `harness` block, those of the base config included.
    */
-  harnesses?: string[];
+  harness?: { provider?: string; connection?: string; model?: string };
+  /** The entries of `harnesses`, when it defines any. */
+  harnesses?: Harnesses;
 }
 
 /**

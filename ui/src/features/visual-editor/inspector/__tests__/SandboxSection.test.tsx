@@ -605,6 +605,16 @@ describe.skipIf(!realSchema)('Where it runs', () => {
       'Its provider or a fallback entry is a remote agent, which runs on another host, so it cannot run in a sandbox.',
     ],
     [
+      'an agent.run step whose default agent is remote',
+      ['action: agent.run', 'with: { prompt: hi }'],
+      [
+        'harness: { provider: remote }',
+        'harnesses:',
+        '  remote: { protocol: acp, transport: websocket, url: wss://agent.example.com, cwd: /work }',
+      ],
+      'Its provider or a fallback entry is a remote agent, which runs on another host, so it cannot run in a sandbox.',
+    ],
+    [
       'a run step under the ssh of a base config',
       ['run: make'],
       [],
@@ -646,7 +656,7 @@ describe.skipIf(!realSchema)('Where it runs', () => {
     ).toBeNull();
   });
 
-  // The harness block of the DAG gives an agent.run step no provider and no
+  // The harness block of the DAG gives an agent.run step with a provider no
   // fallback.
   it('offers the sandbox of the DAG to agent.run under a remote fallback of the DAG', () => {
     setup(

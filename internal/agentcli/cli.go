@@ -21,6 +21,21 @@ import (
 type CLI struct {
 	// Name is the provider name of the CLI.
 	Name string
+	// KeyEnv is the variable in which the CLI finds its API key, or "" when
+	// Dagu knows none.
+	KeyEnv string
+	// KeyAfterLogin tells that the CLI takes the login that it keeps before
+	// the key, or that its vendor does not document which comes first.
+	KeyAfterLogin bool
+	// CredentialEnv names the other variables by which a step gives the CLI a
+	// credential of its own instead of a sign-in: a token, or the choice of a
+	// provider of the model that has credentials of its own.
+	CredentialEnv []string
+	// CredentialPartEnv names the variables that the CLI reads only with one of
+	// CredentialEnv, such as the key of the provider that it chose. A step that
+	// sets one alone gives the CLI no credential. One of the host can belong to
+	// another account.
+	CredentialPartEnv []string
 	// Harness is how harness.run runs the CLI.
 	Harness Invocation
 	// SkillAgent is the agent of the CLI in the pinned skills installer, or
@@ -51,8 +66,8 @@ type CLI struct {
 	// Sandbox is how harness.run runs the CLI in a sandbox, or nil when the
 	// CLI needs nothing there that differs from the host.
 	Sandbox *Sandbox
-	// AgentKey is how the CLI takes the key that Dagu keeps for an agent, or
-	// nil when Dagu keeps none for the CLI.
+	// AgentKey tells that Dagu can keep a key for an agent of the CLI, or is
+	// nil when Dagu keeps none.
 	AgentKey *AgentKey
 }
 
@@ -103,14 +118,14 @@ func define(c CLI) {
 	if s := c.Sandbox; s != nil && (len(s.Unattended) > 0) != (len(s.Permission) > 0) {
 		panic(fmt.Sprintf("agentcli: the sandbox of CLI %q has unattended options without the options that they replace, or the reverse", c.Name))
 	}
-	if s := c.Sandbox; s != nil && (s.NotSignedIn == "") != (s.KeyEnv == "") {
-		panic(fmt.Sprintf("agentcli: the sandbox of CLI %q tells when the CLI has no sign-in without the variable of its key, or the reverse", c.Name))
+	if s := c.Sandbox; s != nil && s.NotSignedIn != "" && c.KeyEnv == "" {
+		panic(fmt.Sprintf("agentcli: the sandbox of CLI %q tells when the CLI has no sign-in without the variable of its key", c.Name))
 	}
 	if s := c.Sandbox; s != nil && s.SignIn != nil && !signInComplete(s) {
 		panic(fmt.Sprintf("agentcli: the sign-in of CLI %q is incomplete", c.Name))
 	}
-	if k := c.AgentKey; k != nil && k.Env == "" {
-		panic(fmt.Sprintf("agentcli: the agent key of CLI %q has no variable", c.Name))
+	if c.AgentKey != nil && (c.KeyEnv == "" || c.KeyAfterLogin) {
+		panic(fmt.Sprintf("agentcli: CLI %q has no KeyEnv that wins over a stored login, so it takes no agent key", c.Name))
 	}
 	if _, dup := registry[c.Name]; dup {
 		panic(fmt.Sprintf("agentcli: duplicate CLI %q", c.Name))
@@ -157,21 +172,30 @@ func Names() []string {
 
 // Provider is what the provider of a harness.run or agent.run attempt
 // selects: an entry of harnesses, which takes its name before a built-in
-// CLI does, or a built-in CLI. Both are nil for a name that selects neither.
+// CLI does, or a built-in CLI. Definition and CLI are nil for a name that
+// selects neither.
 type Provider struct {
 	Name string
-	// Definition is the entry of harnesses, or nil.
+	// Definition is the entry of harnesses of a custom CLI or an ACP agent,
+	// or nil.
 	Definition *ir.HarnessDefinition
-	// CLI is the built-in CLI, or nil.
+	// Registered is the registered agent, an entry of harnesses with cli, or
+	// nil.
+	Registered *ir.RegisteredAgent
+	// CLI is the built-in CLI, that of Registered when it is set, or nil.
 	CLI *CLI
 }
 
 // Resolve returns the provider that name selects under defs.
 func Resolve(name string, defs ir.HarnessDefinitions) Provider {
-	if def := defs[name]; def != nil {
-		return Provider{Name: name, Definition: def}
+	def := defs[name]
+	switch {
+	case def == nil:
+		return Provider{Name: name, CLI: registry[name]}
+	case def.Agent != nil:
+		return Provider{Name: name, Registered: def.Agent, CLI: registry[def.Agent.CLI]}
 	}
-	return Provider{Name: name, CLI: registry[name]}
+	return Provider{Name: name, Definition: def}
 }
 
 // Agent returns what agent.run runs for the provider: the driver of a
@@ -291,7 +315,7 @@ func (p Provider) FlagHarnessKeys(attempt map[string]any) []string {
 // provider takes, when attempt, an attempt of the provider, can run that
 // server: its managed is not false. args has no form for these keys yet.
 func (p Provider) ManagedKeys(attempt map[string]any) []string {
-	if p.CLI == nil || p.CLI.Harness.Managed == nil || attempt[managedKey] == false {
+	if p.CLI == nil || p.Invocation().Managed == nil || attempt[managedKey] == false {
 		return nil
 	}
 	return p.CLI.Harness.ManagedKeys
@@ -304,7 +328,12 @@ func (p Provider) Invocation() Invocation {
 	case p.Definition != nil:
 		return Custom(p.Definition)
 	case p.CLI != nil:
-		return p.CLI.Harness
+		invocation := p.CLI.Harness
+		if p.Named() {
+			// A managed server runs on the login of its host.
+			invocation.Managed = nil
+		}
+		return invocation
 	}
 	return Invocation{}
 }

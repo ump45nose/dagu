@@ -16,19 +16,23 @@ func TestOwnSignIns(t *testing.T) {
 	harness := func(config map[string]any) ir.Step {
 		return ir.Step{ExecutorConfig: ir.ExecutorConfig{Type: "harness", Config: config}}
 	}
-	// use is a SignInUse with the CLI by its name.
+	// use is a SignInUse with the agent by its name.
 	type use struct {
-		cli      string
+		agent    string
 		attempts []int
 	}
 	uses := func(of []SignInUse) []use {
 		var out []use
 		for _, u := range of {
-			out = append(out, use{cli: u.CLI.Name, attempts: u.Attempts})
+			out = append(out, use{agent: u.Agent.Name, attempts: u.Attempts})
 		}
 		return out
 	}
 	custom := ir.HarnessDefinitions{"claude": {Binary: "my-claude"}}
+	registered := ir.HarnessDefinitions{
+		"claude-work": {Agent: &ir.RegisteredAgent{CLI: "claude"}},
+		"claude-api":  {Agent: &ir.RegisteredAgent{CLI: "claude", Connection: "anthropic", Model: "sonnet"}},
+	}
 	llm := &ir.LLMConfig{Connection: "anthropic", Model: "sonnet"}
 
 	for _, tc := range []struct {
@@ -57,6 +61,17 @@ func TestOwnSignIns(t *testing.T) {
 				map[string]any{"provider": "codex"},
 			}}),
 			want: []use{{"codex", []int{0, 3}}, {"claude", []int{2}}},
+		},
+		{
+			// Each agent of a CLI has a sign-in of its own. One takes the
+			// connection of its entry, and never llm.connection.
+			name: "RegisteredAgents",
+			step: harness(map[string]any{"provider": "claude", "fallback": []any{
+				map[string]any{"provider": "claude-work"},
+				map[string]any{"provider": "claude-api"},
+			}}),
+			defs: registered, inherit: true,
+			want: []use{{"claude-work", []int{1}}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

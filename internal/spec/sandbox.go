@@ -494,17 +494,18 @@ func harnessRunsACPAgent(config map[string]any, defs ir.HarnessDefinitions) bool
 // definition of the same name in defs replaces.
 func harnessRequiresManagedServer(config map[string]any, defs ir.HarnessDefinitions) bool {
 	return slices.ContainsFunc(ir.HarnessAttempts(config), func(attempt map[string]any) bool {
-		cli := agentcli.Resolve(harnessProviderName(attempt), defs).CLI
-		if cli == nil || cli.Harness.Managed == nil {
+		managed := agentcli.Resolve(harnessProviderName(attempt), defs).Invocation().Managed
+		if managed == nil {
 			return false
 		}
-		mode, _ := cli.Harness.Managed(attempt)
+		mode, _ := managed(attempt)
 		return mode.Required
 	})
 }
 
 // newAgentStepProvider is the provider of the harness.run step that the
-// list of steps of the editor adds (Spec 117, "Examples").
+// list of steps of the editor adds to a DAG without a default agent (Spec
+// 117, "Sandbox of a new step").
 const newAgentStepProvider = "claude"
 
 // notSandboxNameChars are the runs of characters that a name of a sandbox
@@ -533,8 +534,13 @@ func NewStepSandboxes(dag *ir.DAG) map[string]NewStepSandbox {
 	if dag.Sandbox != nil {
 		return nil
 	}
-	// The build gives a harness.run step the harness defaults of dag.
-	config, _ := mergeHarnessConfig(dag.Harness, dag.Harnesses, map[string]any{"provider": newAgentStepProvider})
+	// The build gives a harness.run step the harness defaults of dag, its
+	// default agent included.
+	with := map[string]any{}
+	if dag.Harness == nil {
+		with["provider"] = newAgentStepProvider
+	}
+	config, _ := mergeHarnessConfig(dag.Harness, dag.Harnesses, with)
 	step := &ir.Step{ExecutorConfig: ir.ExecutorConfig{Type: "harness", Config: config}}
 	if sandboxRefusal(dag, step) != "" || !harnessCLIsHaveBuilds(config, dag.Harnesses) {
 		return nil

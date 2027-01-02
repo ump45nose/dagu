@@ -1580,11 +1580,14 @@ export const baseFrench = {
   'Edit the other fields in YAML': 'Modifiez les autres champs dans le YAML',
   'Namespace default ({name})':
     'Valeur par défaut de l’espace de noms ({name})',
+  'Connection of {agent} ({name})': 'Connexion de {agent} ({name})',
   "The CLI's own sign-in": 'Connexion propre à la CLI',
+  'The login of {agent}': 'Authentification de {agent}',
   "No connection: the step's provider settings":
     'Aucune connexion : paramètres de fournisseur de l’étape',
   'Namespace default model ({model})':
     'Modèle par défaut de l’espace de noms ({model})',
+  'Model of {agent} ({model})': 'Modèle de {agent} ({model})',
   'Choose a model': 'Choisir un modèle',
   'Search models': 'Rechercher des modèles',
   'No matching models': 'Aucun modèle correspondant',
@@ -1599,6 +1602,7 @@ export const baseFrench = {
   'The provider rejected the key of {connection}. A manager can rotate it on the Connections page.':
     'Le fournisseur a refusé la clé de {connection}. Un responsable peut la renouveler sur la page Connexions.',
   'Agent CLI': 'CLI de l’agent',
+  'Default agent: {name}': 'Agent par défaut\u00a0: {name}',
   Model: 'Modèle',
   Effort: 'Niveau d’effort',
   "Couldn't load the model choices.":

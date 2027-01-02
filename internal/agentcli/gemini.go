@@ -22,6 +22,8 @@ import (
 func init() {
 	define(CLI{
 		Name: "gemini",
+		// The login that the settings of the CLI select comes before the key.
+		KeyEnv: "GEMINI_API_KEY", KeyAfterLogin: true,
 		Harness: Invocation{
 			Binary: "gemini", Prompt: Prompt{Mode: ir.HarnessPromptModeFlag, Flag: "-p"},
 			// Without a terminal, the CLI refuses to run in a folder that the
@@ -61,7 +63,6 @@ func init() {
 			Unattended:  map[string]any{"yolo": true},
 			Permission:  Refusal{"yolo", "approvalmode", "allowedtools"},
 			NotSignedIn: "Please set an Auth method",
-			KeyEnv:      "GEMINI_API_KEY",
 		},
 	})
 }

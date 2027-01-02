@@ -36,6 +36,7 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/runtime/builtin/internal/agenttools"
 	"github.com/dagucloud/dagu/v3/internal/runtime/executor"
 	"github.com/dagucloud/dagu/v3/internal/runtime/modelusage"
+	"github.com/dagucloud/dagu/v3/internal/runtime/sandboxstep"
 	"github.com/dagucloud/dagu/v3/internal/runtime/stepprocess"
 	"github.com/dagucloud/dagu/v3/internal/sandbox/guest"
 )
@@ -346,6 +347,9 @@ type agentAttempt struct {
 	// watched are the loopback servers whose connection the CLI reports
 	// while it runs.
 	watched []string
+	// signIn tells how a person signs the CLI in, for an attempt on the
+	// sign-in that the CLI has on the host, or is "".
+	signIn string
 	// spool holds the stdout of the CLI.
 	spool *os.File
 	// turn is the turn of a chat step, or nil, and reply the text of the
@@ -519,8 +523,8 @@ func (a *agentHarness) prepare(ctx context.Context, cfg providerConfig, text att
 			a.closeAttempt(ctx, at)
 		}
 	}()
-	if at.key != nil {
-		secrets = append(secrets, at.key.value)
+	if at.key != "" {
+		secrets = append(secrets, at.key)
 	}
 	if at.conn != nil {
 		secrets = append(secrets, at.conn.relay.Secret())
@@ -533,7 +537,7 @@ func (a *agentHarness) prepare(ctx context.Context, cfg providerConfig, text att
 		text.args = slices.Concat(text.args, at.usage.args())
 	} else {
 		// A CLI without a receiver reports no usage that Dagu reads.
-		modelusage.FromContext(ctx).MarkNotReported(at.cfg.name)
+		modelusage.FromContext(ctx).MarkNotReported(at.cfg.usageName())
 	}
 	// The gateway and its listener end with the attempt. It starts first, so
 	// that the bridge refuses a call whose arguments hold its secret.
@@ -764,10 +768,10 @@ func (a *agentHarness) outcome(ctx context.Context, at *agentAttempt, exitCode i
 	if !at.conn.meteredUsage() && !at.usage.settle(ctx) {
 		if usage := transcript.Usage; usage != nil {
 			used := *usage
-			used.Provider, used.Model = at.cfg.name, at.cfg.model
+			used.Provider, used.Model = at.cfg.usageName(), at.cfg.model
 			modelusage.FromContext(ctx).Add([]ir.ModelUsage{used})
 		} else if at.usage != nil {
-			modelusage.FromContext(ctx).MarkNotReported(at.cfg.name)
+			modelusage.FromContext(ctx).MarkNotReported(at.cfg.usageName())
 		}
 	}
 	if ctx.Err() != nil || a.isStopRequested() {
@@ -821,8 +825,8 @@ func (a *agentHarness) outcome(ctx context.Context, at *agentAttempt, exitCode i
 	}
 	cause := errors.Join(errors.New(detail), saveErr)
 	if at.conn == nil {
-		if kind == ir.AgentKindAuthRequired && a.driver != nil {
-			cause = fmt.Errorf("%w; run `%s` as the user that runs Dagu, or set connection", cause, a.driver.SignIn.Command)
+		if kind == ir.AgentKindAuthRequired && at.signIn != "" {
+			cause = fmt.Errorf("%w; %s", cause, at.signIn)
 		}
 		return transcript, a.endAttempt(at.stepLog, executor.NewAgentError(kind, exitCode, reason, cause))
 	}
@@ -1255,6 +1259,12 @@ func (a *agentHarness) startOnHost(ctx context.Context, at *agentAttempt, tw io.
 		}
 	} else {
 		cmd.Env = withoutSecretValues(cmd.Env, runSecrets(ctx), at.stepLog)
+		if at.conn == nil {
+			// A key that the step holds as a secret is gone by now.
+			if cmd.Env, err = at.hostLogin(cmd.Env, at.cfg.provider().HostVars()); err != nil {
+				return nil, a.authRequired(at, err)
+			}
+		}
 	}
 	cmd.Env = at.cliEnv(cmd.Env)
 	cmd.Dir = at.in.WorkDir
@@ -1291,7 +1301,11 @@ func (a *agentHarness) signInEnviron(ctx context.Context, at *agentAttempt, env 
 		}
 	}
 	secrets := runSecrets(ctx)
-	var err error
+	env, err := at.hostLogin(env, a.driver.SignIn.FolderVars())
+	if err != nil {
+		return nil, a.authRequired(at, err)
+	}
+	at.signIn = a.driver.SignIn.Advice(env)
 	if name, folder := a.driver.SignIn.Folder(env); holdsSecret(folder, secrets) {
 		// Without the variable, the CLI would use another account.
 		err = fmt.Errorf("the variable %s, which tells where the sign-in is, holds the value of a secret of the run; "+
@@ -1304,11 +1318,16 @@ func (a *agentHarness) signInEnviron(ctx context.Context, at *agentAttempt, env 
 	if err == nil {
 		return env, nil
 	}
-	kind, reason := ir.AgentKindError, reasonCommand
+	err = at.withoutLogin(err)
 	if errors.Is(err, fs.ErrNotExist) {
-		kind, reason = ir.AgentKindAuthRequired, string(ir.AgentKindAuthRequired)
+		return nil, a.authRequired(at, err)
 	}
-	return nil, a.endAttempt(at.stepLog, executor.NewAgentError(kind, 0, reason, err))
+	return nil, a.endAttempt(at.stepLog, executor.NewAgentError(ir.AgentKindError, 0, reasonCommand, err))
+}
+
+// authRequired ends at, whose agent has no login, as err tells.
+func (a *agentHarness) authRequired(at *agentAttempt, err error) error {
+	return a.endAttempt(at.stepLog, executor.NewAgentError(ir.AgentKindAuthRequired, 0, string(ir.AgentKindAuthRequired), err))
 }
 
 // boxedCommand returns the command of at in the sandbox of the step, with tw
@@ -1323,9 +1342,16 @@ func (a *agentHarness) boxedCommand(ctx context.Context, at *agentAttempt, tw io
 	if at.gateway != nil {
 		access.Services = append(access.Services, at.gateway.Port())
 	}
+	env := withoutSecretValues(a.sandbox.Env(), runSecrets(ctx), at.stepLog)
+	if at.conn == nil {
+		var err error
+		if env, err = a.sandboxLogin(at.cliAttempt, env, sandboxstep.SignIn{}); err != nil {
+			return nil, a.authRequired(at, err)
+		}
+	}
 	cli := sandboxCLI{
 		args:  append([]string{a.program}, at.command.Args...),
-		env:   at.cliEnv(withoutSecretValues(a.sandbox.Env(), runSecrets(ctx), at.stepLog)),
+		env:   at.cliEnv(env),
 		stdin: at.command.Stdin, dir: at.in.WorkDir, access: access, stderr: tw,
 	}
 	if a.driver != nil {

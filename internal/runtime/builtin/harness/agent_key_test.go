@@ -6,6 +6,7 @@ package harness
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dagucloud/dagu/v3/internal/agentcli"
 	"github.com/dagucloud/dagu/v3/internal/cmn/config"
 	cmnvalue "github.com/dagucloud/dagu/v3/internal/cmn/value"
 	"github.com/dagucloud/dagu/v3/internal/ir"
@@ -22,23 +24,30 @@ import (
 
 // keyCLIs are CLIs that take the key of an agent. Each writes its arguments to
 // $OUT/args and its environment to $OUT/env, and prints the variable of its
-// key.
+// key. copilot refuses refusedKey.
 var keyCLIs = map[string]string{
-	"amp":     "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$OUT/args\"\nenv > \"$OUT/env\"\necho \"key: $AMP_API_KEY\"\n",
-	"copilot": "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$OUT/args\"\nenv > \"$OUT/env\"\necho \"key: $COPILOT_GITHUB_TOKEN\"\n",
+	"amp": "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$OUT/args\"\nenv > \"$OUT/env\"\necho \"key: $AMP_API_KEY\"\n",
+	"copilot": "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$OUT/args\"\nenv > \"$OUT/env\"\n" +
+		"[ \"$COPILOT_GITHUB_TOKEN\" = " + refusedKey + " ] && echo 'Error: No authentication information found.' >&2 && exit 1\necho \"key: $COPILOT_GITHUB_TOKEN\"\n",
 }
 
-const keptKey = "kept-agent-key"
+const (
+	keptKey    = "kept-agent-key"
+	refusedKey = "refused-agent-key"
+)
 
-// keptKeys keeps the key of each agent that runs the CLI of its name, and
-// fails for an agent without one when err is set.
+// keptKeys keeps the key of each agent for its CLI, and fails for an agent
+// without one when err is set.
 type keptKeys struct {
 	keys map[string]string
 	err  error
 }
 
 func (k keptKeys) AgentKey(_ context.Context, agent, cli string) (string, error) {
-	if key, ok := k.keys[agent]; ok && agent == cli {
+	if key, ok := k.keys[agent]; ok {
+		if own, _ := agentcli.OfAgent(agent); own == nil || own.Name != cli {
+			return "", fmt.Errorf("the key of %s is not for %s", agent, cli)
+		}
 		return key, nil
 	}
 	return "", k.err
@@ -51,12 +60,13 @@ func processEnv(vars ...string) context.Context {
 	return config.WithConfig(context.Background(), cfg)
 }
 
-// runKeyCLI runs step, whose provider is a CLI of keyCLIs, in a run that
+// runKeyCLI runs step, whose provider is an agent of a CLI of keyCLIs, in a run that
 // derives from base and keeps keys, and returns the environment of the CLI.
 func runKeyCLI(t *testing.T, base context.Context, step ir.Step, keys runtime.AgentKeys) (*cliRun, []string) {
 	t.Helper()
 	provider, _ := step.ExecutorConfig.Config["provider"].(string)
-	run, err := setUpStepIn(t, base, provider, step, nil, runtime.WithAgentKeys(keys))
+	cli, _ := agentcli.OfAgent(provider)
+	run, err := setUpStepIn(t, base, cli.Name, step, nil, runtime.WithAgentKeys(keys))
 	require.NoError(t, err)
 	require.NoError(t, run.exec.Run(run.ctx), run.stderr.String())
 	return run, strings.Split(run.file(t, "env"), "\n")
@@ -94,6 +104,30 @@ func TestAgentKey(t *testing.T) {
 	assert.Contains(t, env, "GH_TOKEN=of-the-process", "the tools of the CLI can use it")
 }
 
+// Each agent of one CLI gets its own key alone. Without one, an agent with a
+// name of its own fails, and its CLI runs on no key of another.
+func TestAgentKeyOfRegisteredAgent(t *testing.T) {
+	t.Parallel()
+	process := processEnv("AMP_API_KEY=of-the-process")
+	keys := keptKeys{keys: map[string]string{"amp": "key-of-the-cli", "amp-work": "key-of-work", "amp-personal": "key-of-personal"}}
+	for agent, key := range keys.keys {
+		for name, step := range map[string]ir.Step{
+			"harness.run": keyStep(agent),
+			"agent.run":   agentRunStepOf(agent, ir.AgentRun{Prompt: "Review."}),
+		} {
+			run, env := runKeyCLI(t, process, step, keys)
+			assert.Contains(t, env, "AMP_API_KEY="+key, "%s of %s", name, agent)
+			assert.Equal(t, []string{key}, run.masked, "%s of %s", name, agent)
+		}
+	}
+
+	delete(keys.keys, "amp-work")
+	run, err := setUpStepIn(t, process, "amp", keyStep("amp-work"), nil, runtime.WithAgentKeys(keys))
+	require.NoError(t, err)
+	require.ErrorContains(t, run.exec.Run(run.ctx), `amp-work has no login of its own: set its key with "dagu agent set-key amp-work"`)
+	assert.NoFileExists(t, filepath.Join(run.out, "env"), "the CLI did not start")
+}
+
 // Without a key, the CLI runs with the variables of the Dagu process, as in a
 // run that reads no keys.
 func TestAgentKeyNone(t *testing.T) {
@@ -114,8 +148,6 @@ func TestAgentKeyOfStep(t *testing.T) {
 	for _, tc := range []struct{ provider, variable string }{
 		{"amp", "AMP_API_KEY"},
 		{"copilot", "COPILOT_GITHUB_TOKEN"},
-		{"copilot", "GH_TOKEN"},
-		{"copilot", "GITHUB_TOKEN"},
 		{"copilot", "COPILOT_PROVIDER_BASE_URL"},
 	} {
 		step := keyStep(tc.provider)
@@ -133,6 +165,49 @@ func TestAgentKeyOfStep(t *testing.T) {
 	assert.Contains(t, strings.Split(run.file(t, "env"), "\n"), "AMP_API_KEY="+keptKey)
 }
 
+// copilot goes on with its stored login when GitHub refuses its key, unless two
+// options keep it from that. It gets them when Dagu chose its login: for a kept
+// key, and for an agent with a name of its own. The tokens of a step for its
+// tools are no login.
+func TestAgentKeyArgs(t *testing.T) {
+	t.Parallel()
+	only := "--auth-token-env\nCOPILOT_GITHUB_TOKEN\n--no-auto-login\n"
+	kept := keptKeys{keys: map[string]string{"copilot": keptKey, "copilot-work": keptKey}}
+	for name, tc := range map[string]struct {
+		agent, step string
+		keys        keptKeys
+		args, token string
+	}{
+		"kept key":                    {agent: "copilot", step: "GH_TOKEN=tools", keys: kept, args: only, token: keptKey},
+		"kept key of an agent":        {agent: "copilot-work", step: "GITHUB_TOKEN=tools", keys: kept, args: only, token: keptKey},
+		"agent on a key of the step":  {agent: "copilot-work", step: "COPILOT_GITHUB_TOKEN=own", args: only, token: "own"},
+		"agent on another provider":   {agent: "copilot-work", step: "COPILOT_PROVIDER_BASE_URL=https://other.example", args: only},
+		"CLI on a key of the step":    {agent: "copilot", step: "COPILOT_GITHUB_TOKEN=own", token: "own"},
+		"CLI on a token of the tools": {agent: "copilot", step: "GH_TOKEN=tools"},
+	} {
+		run, err := setUpStep(t, "copilot", keyStep(tc.agent), nil, runtime.WithAgentKeys(tc.keys), runtime.WithEnvVars(tc.step))
+		require.NoError(t, err, name)
+		require.NoError(t, run.exec.Run(run.ctx), name)
+		assert.Equal(t, tc.args+"-p\nReview.\n", run.file(t, "args"), name)
+		env := strings.Split(run.file(t, "env"), "\n")
+		assert.Contains(t, env, tc.step, name)
+		token, _ := lookupEnv(env, "COPILOT_GITHUB_TOKEN")
+		assert.Equal(t, tc.token, token, name)
+	}
+}
+
+// The advice of copilot for a refused key names other logins, which it does not
+// take then, so the error names the command that replaces the key.
+func TestAgentKeyRefused(t *testing.T) {
+	t.Parallel()
+	run, err := setUpStep(t, "copilot", keyStep("copilot-work"), nil,
+		runtime.WithAgentKeys(keptKeys{keys: map[string]string{"copilot-work": refusedKey}}))
+	require.NoError(t, err)
+	err = run.exec.Run(run.ctx)
+	require.ErrorContains(t, err, "No authentication information found.")
+	assert.ErrorContains(t, err, `copilot did not accept the key that Dagu keeps for copilot-work: set it again with "dagu agent set-key copilot-work"`)
+}
+
 // A key that cannot be read fails the attempt before the CLI starts, which
 // would run on another login.
 func TestAgentKeyUnread(t *testing.T) {
@@ -140,6 +215,7 @@ func TestAgentKeyUnread(t *testing.T) {
 	run, err := setUpStep(t, "amp", keyStep("amp"), nil, runtime.WithAgentKeys(keptKeys{err: errors.New("no answer")}))
 	require.NoError(t, err)
 	assert.ErrorContains(t, run.exec.Run(run.ctx), "read the key of agent amp: no answer")
+	assert.Equal(t, "harness: read the key of agent amp: no answer\n", run.stderr.String())
 	_, err = os.Stat(filepath.Join(run.out, "env"))
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }

@@ -123,6 +123,8 @@ func reloadFromYAML(ctx context.Context, dag *ir.DAG, params any, extra ...LoadO
 	})
 	dag.RestoreUnpersistedFrom(fresh)
 	dag.DeferredParams = fresh.DeferredParams
+	// The JSON form lacks the custom harnesses.
+	dag.Harnesses = fresh.Harnesses
 	// Env is the one restored field that is merged rather than replaced, so it is
 	// resolved after the wholesale copy.
 	dag.Env = buildenv.AppendMissing(fresh.Env, loadedEnv, buildenv.FromMap(dag.PresolvedBuildEnv), transportEnv)

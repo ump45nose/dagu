@@ -106,10 +106,14 @@ func (m *ModelAdapter) EffortsOn(protocol connection.Protocol) []string {
 // on a model connection of protocol, or of any of its protocols when
 // protocol is "", or nil. raw must be a level of Spec 093 "Keys" that c
 // accepts there, and a level that c does not accept is effort_unsupported.
+// Dagu does not know which levels a CLI without an adapter accepts.
 func (c *CLI) EffortError(raw any, protocol connection.Protocol) error {
 	effort, _ := raw.(string)
 	if !slices.Contains(effortLevels, effort) {
 		return fmt.Errorf("effort must be one of %s", strings.Join(effortLevels, ", "))
+	}
+	if c.Model == nil {
+		return nil
 	}
 	levels := c.Model.EffortsOn(protocol)
 	if slices.Contains(levels, effort) {
@@ -153,7 +157,8 @@ func (p Provider) Model() *ModelAdapter {
 type ModelConnection struct {
 	// Attempt is 0 for the step's own provider and i+1 for its fallback[i].
 	Attempt int
-	// Provider is the CLI of the attempt, which consumes the connection.
+	// Provider is the name of the CLI of the attempt, which consumes the
+	// connection.
 	Provider string
 	// Name is the connection's name.
 	Name string
@@ -171,8 +176,9 @@ type ModelConnection struct {
 // ModelConnections returns the model connections that step uses when it is
 // a harness.run step, an agent.run step included, one for each attempt that
 // uses one (Spec 093 "Keys"). An attempt whose provider has an adapter uses
-// its own connection, or else, when inherit is set, llm.connection of
-// dagLLM, the DAG-level block. A custom harness, a built-in CLI with no
+// its own connection, or else that of its registered agent. One of a
+// built-in name without any uses llm.connection of dagLLM, the DAG-level
+// block, when inherit is set. A custom harness, a built-in CLI with no
 // adapter, and a provider that is a reference use none.
 //
 // inherit is set by a caller that runs the step under ai.require_connections,
@@ -184,17 +190,17 @@ func ModelConnections(step ir.Step, defs ir.HarnessDefinitions, dagLLM *ir.LLMCo
 	}
 	inherit = inherit && dagLLM != nil && dagLLM.Connection != ""
 	var uses []ModelConnection
-	for i, attempt := range ir.HarnessAttempts(step.ExecutorConfig.Config) {
-		provider, _ := attempt["provider"].(string)
-		provider = strings.TrimSpace(provider)
-		if strings.Contains(provider, "${") || Resolve(provider, defs).Model() == nil {
+	for i, attempt := range Attempts(step.ExecutorConfig.Config, defs) {
+		name, _ := attempt["provider"].(string)
+		provider := Resolve(strings.TrimSpace(name), defs)
+		if strings.Contains(name, "${") || provider.Model() == nil {
 			continue
 		}
 		raw, own := attempt[ir.HarnessConnectionKey]
-		if !own && !inherit {
+		if !own && (!inherit || provider.Registered != nil) {
 			continue
 		}
-		use := ModelConnection{Attempt: i, Provider: provider, Inherited: !own}
+		use := ModelConnection{Attempt: i, Provider: provider.CLI.Name, Inherited: !own}
 		switch {
 		case !own:
 			use.Name = dagLLM.Connection

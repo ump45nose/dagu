@@ -1747,6 +1747,7 @@ func composeBuildDAGContext(base, current *ir.DAG, currentSpec *dag) (*ir.DAG, e
 	if err := merge(effective, current); err != nil {
 		return nil, err
 	}
+	inheritHarness(effective, base, current)
 	inheritSSHAuth(effective, base, current)
 	inheritRegistryAuths(effective, base, current)
 	effective.Unplaced = false // The load of current resolves what it inherits.
@@ -1797,6 +1798,19 @@ func composeBuildDAGContext(base, current *ir.DAG, currentSpec *dag) (*ir.DAG, e
 	}
 
 	return effective, nil
+}
+
+// inheritHarness sets the harness block of effective, the merge of base and
+// current. A registered agent that the block of current names takes only the
+// fallback of a block that base holds for another agent.
+func inheritHarness(effective, base, current *ir.DAG) {
+	if base.Harness == nil || current.Harness == nil {
+		return
+	}
+	provider := harnessProviderName(current.Harness.Config)
+	if provider != harnessProviderName(base.Harness.Config) && agentcli.Resolve(provider, effective.Harnesses).Registered != nil {
+		effective.Harness.Config = cloneMap(current.Harness.Config)
+	}
 }
 
 // inheritShell sets the shell of effective, the merge of base and current. The
@@ -3885,8 +3899,12 @@ func parseHarnessDefinitions(raw map[string]any) (ir.HarnessDefinitions, error) 
 	return defs, nil
 }
 
-// parseHarnessDefinition validates a named CLI or ACP harness and applies CLI defaults.
+// parseHarnessDefinition validates a named CLI or ACP harness and applies CLI
+// defaults, or validates a registered agent.
 func parseHarnessDefinition(name string, raw map[string]any) (*ir.HarnessDefinition, error) {
+	if _, ok := raw[registeredCLIKey]; ok {
+		return parseRegisteredAgent(name, raw)
+	}
 	def := &ir.HarnessDefinition{
 		PromptMode:     ir.HarnessPromptModeArg,
 		PromptPosition: ir.HarnessPromptPositionBeforeFlags,

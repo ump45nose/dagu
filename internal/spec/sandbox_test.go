@@ -455,13 +455,10 @@ steps:
 // of a sandbox. It gets none in a DAG with a sandbox, none where the DAG or
 // its base config keeps it from running in one, and none where an attempt
 // runs a program whose build Dagu does not know, which a new sandbox lacks.
+// The step runs the default agent of its DAG, or else claude.
 func TestNewStepSandboxes(t *testing.T) {
 	t.Parallel()
 
-	const newStep = `
-  - id: new
-    action: harness.run
-    with: { prompt: TODO, provider: claude }`
 	tests := map[string]struct {
 		yaml string
 		base string
@@ -530,6 +527,15 @@ func TestNewStepSandboxes(t *testing.T) {
 			yaml: "name: daily-report\nsteps:\n  - run: make",
 			base: "harnesses:\n  claude: { binary: /opt/wrapper/claude }\n",
 		},
+		"default agent": {
+			yaml: "name: daily-report\nsteps:\n  - run: make",
+			base: "harnesses:\n  codex-work: { cli: codex }\nharness: { provider: codex-work }\n",
+			want: map[string]any{"name": "daily-report"},
+		},
+		"default agent without a build": {
+			yaml: "name: daily-report\nsteps:\n  - run: make",
+			base: "harnesses:\n  gemini-work: { cli: gemini }\nharness: { provider: gemini-work }\n",
+		},
 		"fallback without a build": {
 			yaml: "name: daily-report\nharness:\n  provider: codex\n  fallback: [{ provider: gemini }]\nsteps:\n  - run: make",
 		},
@@ -541,7 +547,8 @@ func TestNewStepSandboxes(t *testing.T) {
 			if tt.base != "" {
 				opts = append(opts, spec.WithBaseConfigContent([]byte(tt.base)))
 			}
-			got := spec.NewStepSandboxes(loadSandboxed(t, tt.yaml, opts...))
+			dag := loadSandboxed(t, tt.yaml, opts...)
+			got := spec.NewStepSandboxes(dag)
 			if tt.want == nil {
 				require.Nil(t, got)
 				return
@@ -553,7 +560,11 @@ func TestNewStepSandboxes(t *testing.T) {
 			// runs in the sandbox that the answer gives.
 			written, err := json.Marshal(tt.want)
 			require.NoError(t, err)
-			dag := loadSandboxed(t, tt.yaml+newStep+"\n    sandbox: "+string(written), opts...)
+			with := "{ prompt: TODO }"
+			if dag.Harness == nil {
+				with = "{ prompt: TODO, provider: claude }"
+			}
+			dag = loadSandboxed(t, tt.yaml+"\n  - id: new\n    action: harness.run\n    with: "+with+"\n    sandbox: "+string(written), opts...)
 			added := dag.Steps[slices.IndexFunc(dag.Steps, func(s ir.Step) bool { return s.ID == "new" })]
 			require.NotNil(t, added.Sandbox)
 			require.Equal(t, got["harness.run"].Sandbox, *added.Sandbox)

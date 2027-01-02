@@ -7,12 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
 	api "github.com/dagucloud/dagu/v3/api/v1"
+	"github.com/dagucloud/dagu/v3/internal/agentkey"
 )
 
 // agentCommandName names the command group.
@@ -68,6 +68,9 @@ func agentSetKeyCommand() *cobra.Command {
 from the first line of stdin with --key-stdin, or asked for without echo on a
 terminal. No flag takes the key as a value.
 
+The agent is a CLI that takes a key, or an entry of harnesses for one, such as
+copilot-work, in the base config of the namespace.
+
 A step uses the key when it has no connection and sets no credential of the
 CLI itself. The agent can read the key, so give a step that works on untrusted
 text a model connection instead.`,
@@ -88,8 +91,8 @@ func agentRemoveKeyCommand() *cobra.Command {
 		Use:   "remove-key <name>",
 		Short: "Remove the key of an agent",
 		Long: `Remove the key of an agent from the server. The steps of the agent then run
-on the login that its CLI has. The key stays valid at its vendor until you
-revoke it there.`,
+on the next login that they have, or fail without one. The key stays valid at
+its vendor until you revoke it there.`,
 		Args: cobra.ExactArgs(1),
 	}, []commandLineFlag{connectionYesFlag}, func(ctx *Context, c *connectionCLI, args []string) error {
 		yes, err := ctx.Command.Flags().GetBool(connectionYesFlag.name)
@@ -159,7 +162,7 @@ func (c *connectionCLI) findAgent(ctx context.Context, name string) (*api.Agent,
 		}
 		names[i] = agent.Name
 	}
-	return nil, fmt.Errorf("agent %q takes no key; the agents that take one are %s", name, strings.Join(names, ", "))
+	return nil, agentkey.Unknown(name, names)
 }
 
 // removeAgentKey removes the key of the agent named name, and asks first

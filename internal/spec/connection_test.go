@@ -401,6 +401,23 @@ steps:
       prompt: Review.
       fallback: [{provider: my-cli}, {provider: my-agent}]
 `, want: []string{spec.ConnectionConsumerAgentRun, "agent.run.amp", "agent.run.harness"}},
+		// A registered agent needs what its CLI does, whatever its name.
+		{name: "RegisteredAgentsInLocalDAG", yaml: `
+steps:
+  - action: dag.run
+    with: {dag: child}
+---
+name: child
+harnesses:
+  claude-api: {cli: claude, connection: anthropic-main, model: claude-sonnet-4-6}
+  codex-work: {cli: codex, config_dir: /srv/codex-work, model: gpt-5}
+steps:
+  - action: agent.run
+    with: {provider: claude-api, prompt: Review., mcp_servers: [docs], fallback: [{provider: codex-work}]}
+`, want: []string{
+			spec.ConnectionConsumerAgentRun, "agent.run.claude", "agent.run.codex",
+			spec.ConnectionConsumerMCPServers, "mcp_servers.claude", "mcp_servers.codex", spec.ConnectionConsumerModel, "model.claude",
+		}},
 		// An entry of harnesses comes before the CLI of its name, has no
 		// model adapter, and passes its connection to its command.
 		{name: "HarnessNamedLikeCLI", yaml: `

@@ -8,7 +8,8 @@ that the author writes. In YAML, it is a step with `action: harness.run`.
 This spec defines:
 
 - the keys of a `harness.run` step, and the block `harness`, which holds their defaults for a DAG
-- which agents a step can run, and the block `harnesses`, which adds more
+- which agents a step can run, and the block `harnesses`, which adds more and gives an agent a login of
+  its own
 - how the agent gets its prompt, its options, its skills and its MCP servers
 - the keys that Dagu keeps for agents, so that no person has to sign them in
 - what happens when an agent fails, and when another one takes over
@@ -63,6 +64,7 @@ hides these differences.
 - **ACP agent**: an agent that speaks the Agent Client Protocol. A program talks to it through the
   protocol, not through command-line options.
 - **Provider**: the agent that a step names in the key `provider`.
+- **Registered agent**: a name for a built-in CLI and one login of it, such as `claude-work`.
 - **Agent key**: a key that the vendor of an agent CLI issues for use without a person.
 - **Attempt**: one run of an agent for a step. A step makes one attempt, and one more for each entry
   of `fallback` that it needs.
@@ -126,13 +128,15 @@ Both steps run `claude`, and fall back to `codex`. The step `fix` uses another m
 - A key of the step replaces the same key of the block. This holds for `args` and `fallback` too: Dagu
   never joins two lists.
 - The other keys still apply when a step names another provider. A step with `provider: codex` in this
-  DAG would get `model: sonnet`.
+  DAG would get `model: sonnet`. A [registered agent](#registered-agents) is different: from a block for
+  another provider, it takes only `fallback`.
 - `skills`, `mcp_servers`, `session_config`, `chat`, `ask_user` and `conversation` belong to one step.
   They are not valid in the block.
 - An ACP agent does not take `session` from the block. A remote one takes only `provider`,
   `acp_permission` and `fallback`.
 
-The block does not change a step that has another action.
+An `agent.run` step without `provider` runs the agent of this block too, and takes some of its keys
+([Spec 091](091-agent-node.md#default-agent)). The block does not change a step that has another action.
 
 ## Providers
 
@@ -142,10 +146,12 @@ The block does not change a step that has another action.
 
 - a built-in CLI: `aider`, `amp`, `antigravity`, `claude`, `cline`, `codex`, `copilot`, `cursor`, `deepseek`,
   `droid`, `gemini`, `goose`, `grok`, `kilo`, `kimi`, `kiro`, `omp`, `opencode`, `pi` or `qwen`
-- an entry of `harnesses`, the block of a DAG that adds [other CLIs](#adding-a-cli) and
+- an entry of `harnesses`, a block of the DAG or of the base config that adds
+  [registered agents](#registered-agents), [other CLIs](#adding-a-cli) and
   [ACP agents](#adding-an-acp-agent)
 
-An entry of `harnesses` that has the name of a built-in CLI replaces it. An unknown name is a validation
+An entry of `harnesses` that has the name of a built-in CLI replaces it. An entry of the DAG replaces the
+whole entry of the base config with the same name, and `null` removes it. An unknown name is a validation
 error. When the name looks like a typing mistake, the error suggests the right one.
 
 The name can be a reference, such as `${params.AGENT}`. Dagu then makes the checks that depend on the
@@ -154,6 +160,104 @@ provider when the step starts, not at validation.
 Dagu does not install the agent. The program must be on the host that runs the step. When it needs a login,
 it must be signed in there, or have an [agent key](#agent-keys). `dagu validate` cannot check this. Dagu
 looks for the program when its attempt starts, and a missing one fails only that attempt.
+
+### Registered agents
+
+An entry of `harnesses` with the key `cli` registers an agent. Two agents of the same CLI can use two
+accounts:
+
+```yaml
+working_dir: ./repo
+harnesses:
+  claude-work:
+    cli: claude
+    config_dir: ~/.claude-work
+  claude-api:
+    cli: claude
+    connection: anthropic-main
+    model: claude-sonnet-4-6
+
+harness:
+  provider: claude-work
+
+steps:
+  - id: fix
+    action: harness.run
+    with:
+      prompt: Fix the failing test.
+  - id: review
+    action: agent.run
+    with:
+      provider: claude-api
+      prompt: Review the last release.
+```
+
+The step `fix` uses the login in the folder `~/.claude-work`. The step `review` uses the model connection
+`anthropic-main`.
+
+| Key of the entry | Meaning |
+| --- | --- |
+| `cli` | Required. The [built-in CLI](#choosing-a-provider) of the agent. |
+| `connection` | The model connection that is the login of the agent, for a CLI that [can use one](093-model-connections.md#clis). |
+| `config_dir` | The [folder of the login](#the-folder-of-a-login) on the host, for `claude` and `codex`. |
+| `model`, `effort` | The [model and the effort](#model-and-effort) of a step that does not set them. |
+
+Each value is literal: a reference such as `${NAME}` is a validation error. So is any other key, since
+Dagu knows how to run the CLI.
+
+**The name of the entry.** It is the name of the CLI, or starts with this name and a hyphen, such as
+`claude-work`. It has up to 63 lowercase letters, digits and hyphens. So the name alone tells the CLI, as
+in `dagu sandbox sign-in claude-work` ([Spec 117](117-sandbox.md#sign-in-for-a-namespace)). Another name is
+a validation error.
+
+An entry with the name of the CLI itself, such as `claude`, sets the model, the effort or the login of the
+agent `claude`. `antigravity`, `cursor`, `grok`, `kiro` and `omp` take no other name, because Dagu
+cannot keep a second login of them apart from the one that they have. `cursor` and `kiro` read a key
+from a variable, but can use that login before the key. `antigravity` always keeps its sign-in in the home
+directory.
+
+#### The login of an agent
+
+An agent uses the first login that it has, in [the order of every attempt](#which-login-an-attempt-uses). But
+**an agent never uses the login of another agent**, and the login that a CLI finds by itself belongs to the
+agent with the name of the CLI. When an agent such as `claude-work` has no login of its own, its attempt
+fails before the CLI starts:
+
+```text
+harness: claude-work has no login of its own: set config_dir or connection in its entry of harnesses, or give the step its API key in ANTHROPIC_API_KEY
+```
+
+The log of the step has this reason too, also when a [fallback](#fallback) runs next, as after any failed
+attempt. `llm.connection` of the DAG is not the login of a registered agent.
+
+A variable of a login that only the host or an image sets does not count, and an agent such as `claude-work`
+does not get it. Neither does an agent with a `config_dir`, on the host. Two more rules follow from the login:
+
+- An agent such as `claude-work` cannot run in a [container](#containers), because Dagu does not control the
+  login there. This is a validation error, or an error of the attempt when `provider` is a reference. Use
+  the name of the CLI, which runs on the login that the container has.
+- An agent such as `opencode-work` never runs as a [managed session](#managed-opencode), because the
+  server of these sessions uses the login of the host.
+
+A [`provider` that is a reference](#choosing-a-provider) can select a registered agent. When the agent runs
+on the `connection` of its entry, another step of the DAG must use this connection too, because Dagu has to
+know the connections of a run before it starts.
+
+#### The folder of a login
+
+`config_dir` is the folder that the CLI finds in `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Sign the CLI in there
+once, on each host that runs the step, as the user that runs Dagu:
+
+```sh
+CLAUDE_CONFIG_DIR=~/.claude-work claude auth login
+CODEX_HOME=~/.codex-work codex login
+```
+
+- `~` at the start is the home directory of the user that runs Dagu.
+- A relative folder starts at the working directory of the step, like one in the variables.
+- When the step sets the variable itself, its folder replaces `config_dir`.
+- With `harness.run`, the CLI also loads its settings from the folder. With `agent.run`, only the login
+  counts ([Spec 093](093-model-connections.md#the-own-sign-in-with-agentrun)).
 
 ### Adding a CLI
 
@@ -468,8 +572,44 @@ These rules fail the step when it starts. `dagu validate` does not check all of 
 
 - A step cannot set `container.name` together with an image. To use a container that already runs, set
   `container.exec`.
-- `skills`, `mcp_servers`, `managed: true` and a local ACP agent do not work in a container.
+- `skills`, `mcp_servers`, `managed: true`, a local ACP agent and a registered agent
+  [with a name of its own](#the-login-of-an-agent) do not work in a container.
 - A remote ACP agent ignores the `container` of the DAG, and fails with one on the step.
+
+## Which login an attempt uses
+
+An attempt on a built-in CLI uses the first of these logins that it has:
+
+1. its [model connection](093-model-connections.md#which-connection-a-cli-step-uses): the `connection` of the step, or
+   else of its [registered agent](#registered-agents)
+2. a login that the workflow sets in a variable, for example in `env` of the step or the DAG, in a dotenv file or as a
+   secret
+3. the [agent key](#agent-keys) that Dagu keeps for the agent
+4. on the host, the login in [`config_dir`](#the-folder-of-a-login). In a sandbox, the
+   [namespace sign-in](117-sandbox.md#sign-in-for-a-namespace) with the name of the agent.
+5. only for an agent with the name of its CLI, what the CLI finds by itself: a variable of the Dagu process or the
+   image, or a stored login
+
+No agent has both 3 and 4, because the CLIs that take an agent key have no `config_dir` and no namespace sign-in.
+
+These variables count as a login of the workflow, unless they are empty:
+
+| CLI | Variables |
+| --- | --- |
+| `claude`, `codex` | Those of [Spec 117](117-sandbox.md#which-access-a-cli-uses). `HOME` counts only there. With `agent.run`, only the variables of the folder count, since the step runs on a [sign-in](093-model-connections.md#the-own-sign-in-with-agentrun) and never on a key. |
+| `amp` | `AMP_API_KEY` |
+| `copilot` | `COPILOT_GITHUB_TOKEN`. Also `COPILOT_PROVIDER_BASE_URL` and `COPILOT_PROVIDERS_CONFIG`, which choose another model provider. |
+| `droid` | `FACTORY_API_KEY` |
+
+- `GH_TOKEN` and `GITHUB_TOKEN` do not count for `copilot`, because steps often set them for the tools of the agent.
+  The agent `copilot` can still find a login in them by itself, when Dagu keeps no key for it.
+- A variable that the CLI reads only with one of these does not count alone. For `copilot`, it is
+  `COPILOT_PROVIDER_API_KEY` or `COPILOT_PROVIDER_BEARER_TOKEN`, the key of the other model provider. `claude` and
+  `codex` have such variables too, for example `ANTHROPIC_FOUNDRY_API_KEY` and `OPENAI_IDENTITY_TOKEN_FILE`. An
+  agent such as `copilot-work` never uses one that only the host or an image sets. The general credentials of a
+  cloud, such as `AWS_ACCESS_KEY_ID`, stay, because the tools of the agent can need them.
+- With `agent.run`, a variable that holds a secret of the run does not count, because
+  [the agent never gets it](103-step-secrets.md#values-at-the-agent-step).
 
 ## Agent keys
 
@@ -495,52 +635,46 @@ steps:
       prompt: Review the last commit.
 ```
 
-For an agent without a key, nothing changes.
-
 ### Agents that take a key
 
-| Agent | Variable of the key | Key to create |
+| CLI | Variable of the key | Key to create |
 | --- | --- | --- |
 | `amp` | `AMP_API_KEY` | An access token, from the [settings](https://ampcode.com/settings/security#access-token) of the Amp account. |
 | `copilot` | `COPILOT_GITHUB_TOKEN` | A [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) of GitHub with the account permission "Copilot Requests". Dagu refuses a classic token (`ghp_`), because the CLI ignores it. |
 | `droid` | `FACTORY_API_KEY` | An API key, from the [settings](https://app.factory.ai/settings/api-keys) of the Factory account. |
 
-Dagu takes a key only for a CLI whose vendor documents that the CLI uses the variable even when a login is stored on
-the host. With any other CLI, a step could run on another account and nobody would notice. For this reason, `cursor`
-and `kiro` take none: `kiro` prefers its stored login, and the documents of `cursor` do not say what comes first. A
-step can still set the variable of such a CLI itself.
+Dagu takes a key only for a CLI that uses the variable even when a login is stored on the host, and that does not go
+on with the stored login when the vendor refuses the key. With any other CLI, a step could run on another account and
+nobody would notice. For this reason, `cursor` and `kiro` take none: `kiro` prefers its stored login, and the
+documents of `cursor` do not say what comes first. A step can still set the variable of such a CLI itself.
 
-An entry of `harnesses` takes no key, even when it has the name of a built-in CLI.
+A [registered agent](#registered-agents) of one of these CLIs takes a key of its own, which no other agent gets:
 
-### Which login an attempt uses
+```sh
+dagu agent set-key copilot-work
+```
 
-An attempt uses the first of these that it has:
+A key belongs to a namespace, not to a DAG. So the entry of the agent must be in the base config of the namespace.
+`set-key` refuses a name that only a DAG file defines. A [custom harness](#adding-a-cli) takes no key, even when it has
+the name of a built-in CLI.
 
-1. its [model connection](093-model-connections.md#which-connection-a-cli-step-uses)
-2. a credential that the workflow sets in a variable, for example in `env` of the step or the DAG, in a dotenv file
-   or as a secret
-3. the key of the agent
-4. what the CLI finds by itself: a variable of the Dagu process, or a stored login
+### How the CLI gets its key
 
-These variables count as a credential of the workflow, unless they are empty:
+The key is the third in [the order of logins](#which-login-an-attempt-uses).
 
-| Agent | Variables |
-| --- | --- |
-| `amp` | `AMP_API_KEY` |
-| `copilot` | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`. Also `COPILOT_PROVIDER_BASE_URL` and `COPILOT_PROVIDERS_CONFIG`, which choose another model provider. |
-| `droid` | `FACTORY_API_KEY` |
-
-- With `agent.run`, a variable that holds a secret of the run does not count, because
-  [the agent never gets it](103-step-secrets.md#values-at-the-agent-step).
 - The key replaces a variable of the same name that the Dagu process has. For `copilot`, Dagu also removes the two
-  variables of the model provider. `GH_TOKEN` and `GITHUB_TOKEN` stay, because the tools of the agent can need them.
+  variables of the model provider.
+- When GitHub refuses a key, `copilot` goes on with its stored login, or with that of `gh`. So Dagu starts the CLI with
+  `--auth-token-env COPILOT_GITHUB_TOKEN --no-auto-login`, and a step with an expired key fails. An agent such as
+  `copilot-work` always gets these options, also when the step sets its key. The agent `copilot` gets them only with
+  the key that Dagu keeps.
 - The key does not change the files of the CLI. With `harness.run`, a file of the user that chooses another model
   provider, such as `~/.copilot/providers.json`, still applies.
 - When Dagu has a key for the agent but cannot read it, the attempt fails. It does not run on another login.
 
 ### Where a key does not work
 
-- With `agent.run`, only `amp` uses its key. `copilot` and `droid` need a
+- With `agent.run`, only an agent of `amp` uses its key. One of `copilot` or `droid` needs a
   [model connection](093-model-connections.md#which-connection-a-cli-step-uses) there, and validation says so.
 - `ai.require_connections: true` refuses a step that would use a key ([Spec 093](093-model-connections.md#policy)).
 - A step in a [container](#containers) gets no key.
@@ -563,7 +697,7 @@ command.
 
 | Command | Use |
 | --- | --- |
-| `list` | Lists the agents that take a key, the variable of each, and when its key was set. |
+| `list` | Lists the agents that take a key, the CLI and the variable of each, and when its key was set. |
 | `set-key NAME` | Sets the key of an agent, or replaces it. It asks for the key without showing it, or reads the first line of the standard input with `--key-stdin`. No option takes the key as its value. |
 | `remove-key NAME` | Removes the key. It asks first, unless `--yes` is set. Without a terminal, it needs `--yes`. |
 
@@ -572,7 +706,7 @@ The REST API has the same operations. `namespace` selects the namespace:
 | Route | Use |
 | --- | --- |
 | `GET /agents` | Lists the agents that take a key. |
-| `PUT /agents/{name}/key` | Sets or replaces the key. 400 for an agent that takes no key, and for a key that cannot be right. |
+| `PUT /agents/{name}/key` | Sets or replaces the key. 400 for an agent that takes no key or is not in the base config, and for a key that cannot be right. |
 | `DELETE /agents/{name}/key` | Removes the key. 404 when the agent has none. |
 
 - To see the list, a person needs the role `viewer` or higher in the namespace. To set or remove a key, `manager` or
@@ -849,7 +983,8 @@ steps:
 ```
 
 Every attempt gets the prompt, `stdin`, `skills` and `mcp_servers` of the step. An entry takes nothing else
-from the step or from the block `harness`, so `codex` runs without `model: sonnet` here. An entry can have
+from the step or from the block `harness`, so `codex` runs without `model: sonnet` here. A
+[registered agent](#registered-agents) in an entry has the model and the effort of its own. An entry can have
 its own `args`, `connection`, `model`, `effort` and `managed`, and the keys of an ACP agent. It cannot have
 `skills`, `mcp_servers`, `chat`, `ask_user`, `conversation` or a `fallback` of its own.
 

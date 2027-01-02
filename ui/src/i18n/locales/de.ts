@@ -1559,11 +1559,14 @@ export const baseGerman = {
     'Die Verbindungen konnten nicht geladen werden.',
   'Edit the other fields in YAML': 'Übrige Felder im YAML bearbeiten',
   'Namespace default ({name})': 'Namespace-Standard ({name})',
+  'Connection of {agent} ({name})': 'Verbindung von {agent} ({name})',
   "The CLI's own sign-in": 'Eigene Anmeldung der CLI',
+  'The login of {agent}': 'Anmeldung von {agent}',
   "No connection: the step's provider settings":
     'Keine Verbindung: Anbietereinstellungen des Schritts',
   'Namespace default model ({model})':
     'Standardmodell des Namespaces ({model})',
+  'Model of {agent} ({model})': 'Modell von {agent} ({model})',
   'Choose a model': 'Modell wählen',
   'Search models': 'Modelle durchsuchen',
   'No matching models': 'Keine passenden Modelle',
@@ -1578,6 +1581,7 @@ export const baseGerman = {
   'The provider rejected the key of {connection}. A manager can rotate it on the Connections page.':
     'Der Anbieter hat den Schlüssel von {connection} abgelehnt. Ein Manager kann ihn auf der Seite „Verbindungen“ rotieren.',
   'Agent CLI': 'Agent-CLI',
+  'Default agent: {name}': 'Standard-Agent: {name}',
   Model: 'Modell',
   Effort: 'Aufwand',
   "Couldn't load the model choices.":

@@ -75,7 +75,8 @@ there for `test`, and for later runs.
 - **Agent CLI**: a coding agent that runs as a command-line program, such as `claude`.
 - **Namespace**: a separate set of DAGs and runs on one server. Each namespace has its own sandboxes.
 - **Namespace sign-in**: a sign-in of `antigravity`, `claude` or `codex` that a person makes once for the steps of a
-  namespace on one host.
+  namespace on one host. A [registered agent](067-harness.md#registered-agents) of `claude` or `codex`, such as
+  `codex-work`, has one of its own.
 
 ## What a sandbox protects against
 
@@ -857,8 +858,19 @@ Every `harness.run` step of the namespace that runs in a sandbox on this host us
 `antigravity`, `claude` or `codex` as its `provider` or in `fallback`, unless [another access](#which-access-a-cli-uses)
 comes first. These do not use it:
 
-- an entry of `harnesses`, even when it runs the same program
+- a [custom CLI](067-harness.md#adding-a-cli) of `harnesses`, even when it runs the same program
 - `agent.run`, because in a sandbox it runs these CLIs only on a model connection
+
+**Registered agents.** A sign-in belongs to the name of the agent. This command signs the
+[registered agent](067-harness.md#registered-agents) `codex-work` in, with another account than that of `codex`:
+
+```sh
+dagu sandbox sign-in codex-work
+```
+
+A step with `provider: codex-work` uses only this sign-in, and never the one of `codex`. The command does not
+need the entry of `harnesses`, because the name starts with that of the CLI. So a sign-in with a name that no
+DAG uses changes no step.
 
 #### Signing in and out
 
@@ -916,6 +928,11 @@ counts as a sign-in that a person made there. Delete the sandbox to remove it.
 
 There is one exception: `antigravity` and `codex` prefer a sign-in in their named sandbox to the namespace sign-in.
 
+A registered agent such as `claude-work` uses only the first three. When it has none of them, its attempt fails
+before the CLI starts, since what the sandbox has can be the login of another agent. With its namespace
+sign-in, its CLI also keeps its settings and sessions in a folder of its own in the sandbox, such as
+`~/.claude-work`, and does not read those of `claude`.
+
 These variables count as a credential of the step, unless they are empty. A variable that only the image
 sets does not count.
 
@@ -923,7 +940,7 @@ sets does not count.
 | --- | --- |
 | `antigravity` | The key: `GEMINI_API_KEY`. Also `HOME`, because `antigravity` keeps its sign-in there, and a variable that chooses another way to sign in, `AGY_ADC_AUTH` and `AGY_LLM_GATEWAY_URL`. |
 | `claude` | The key or a token: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`. Also a variable that chooses another model provider, profile or credential folder, such as `CLAUDE_CODE_USE_BEDROCK`. |
-| `codex` | The key or a token: `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN`. Also `CODEX_HOME` and `HOME`, because `codex` keeps its sign-in in the folder that they name. |
+| `codex` | The key or a token: `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN`, or `OPENAI_FEDERATION_RULE_ID` for workload identity. Also `CODEX_HOME` and `HOME`, because `codex` keeps its sign-in in the folder that they name. For an agent such as `codex-work`, `HOME` does not count. |
 
 `antigravity` reads `GEMINI_API_KEY` only with the setting `modelProvider`. A step with a key passes the options
 `settings: '{"modelProvider":"gemini"}'` and `dangerously-skip-permissions: true`, since Dagu adds the second one
@@ -1306,8 +1323,8 @@ and a namespace sign-in that its agent renewed.
 | `dagu sandbox shell NAME [-- COMMAND]` | Opens a shell in a sandbox, or runs one command there. |
 | `dagu sandbox stop NAME` | Stops a sandbox and keeps its files. The command waits until the sandbox has stopped. When Dagu cannot save the files, the sandbox still stops, but the command fails and says why. |
 | `dagu sandbox rm NAME` | Deletes a sandbox and all its files, also the sign-ins in it. The command waits until they are gone. |
-| `dagu sandbox sign-in CLI` | Signs an agent CLI in [for a namespace](#sign-in-for-a-namespace), and says whether it worked. Without `CLI`, lists the CLIs that a person can sign in this way, and whether each is signed in. |
-| `dagu sandbox sign-out CLI` | Deletes the sign-in of the CLI for a namespace. It fails when there is none. |
+| `dagu sandbox sign-in AGENT` | Signs an agent, such as `codex` or `codex-work`, in [for a namespace](#sign-in-for-a-namespace), and says whether it worked. Without `AGENT`, lists the CLIs that a person can sign in this way, and whether each is signed in, and the registered agents that are signed in. |
+| `dagu sandbox sign-out AGENT` | Deletes the sign-in of the agent for a namespace. It fails when there is none. |
 | `dagu sandbox cache ls` | Lists the images and builds of agent CLIs that the host keeps, with their ID, names, size and last use, and the sandboxes that need each image. `--json` prints this as JSON, with the whole IDs. See [The cache](#the-cache). |
 | `dagu sandbox cache rm ID...` | Deletes images and builds of agent CLIs, and prints the space that it freed. `--unused` deletes all that nothing needs. |
 
@@ -1510,8 +1527,8 @@ undo takes it back.
 
 The page of a DAG shows a notice when a `harness.run` step would run `antigravity`, `claude` or `codex` in a
 sandbox without a model connection, a credential of its own, or a
-[namespace sign-in](#sign-in-for-a-namespace). It shows to people who can run the DAG, once for each CLI,
-and names the CLI and the host.
+[namespace sign-in](#sign-in-for-a-namespace). It shows to people who can run the DAG, once for each CLI
+and each registered agent, and names the agent and the host.
 
 - An admin can sign the CLI in from the notice.
 - A person who can edit the DAG can go to the model connection in the form of the step, when a connection
@@ -1552,6 +1569,9 @@ steps:
     sandbox:
       name: daily-report
 ```
+
+When the block `harness` of the DAG or of the base config names a
+[default agent](067-harness.md#defaults-for-a-dag), the new step has no `provider`, and runs this agent.
 
 The name is in lowercase, and a `-` replaces everything that is not a letter from `a` to `z` or a digit. Two
 cases differ:
@@ -1635,8 +1655,8 @@ size and the last use of each, and the sandboxes that need an image.
 | `GET /api/v1/sandboxes/check` | Whether a host can run a sandbox, and what it lacks | To see the DAGs of a namespace |
 | `POST /api/v1/sandboxes/{namespace}/{name}/stop` | Stops a sandbox | As in [Rights](#rights) |
 | `DELETE /api/v1/sandboxes/{namespace}/{name}` | Deletes a sandbox | As in [Rights](#rights) |
-| `GET /api/v1/sandboxes/sign-ins` | The agent CLIs that a person can sign in for a namespace, and whether each is signed in | As in [Rights](#rights) |
-| `DELETE /api/v1/sandboxes/sign-ins` | Signs an agent CLI out | As in [Rights](#rights) |
+| `GET /api/v1/sandboxes/sign-ins` | The agent CLIs that a person can sign in for a namespace, and whether each is signed in, and the registered agents that are signed in | As in [Rights](#rights) |
+| `DELETE /api/v1/sandboxes/sign-ins` | Signs an agent out | As in [Rights](#rights) |
 | `GET /api/v1/sandboxes/settings` | The settings of a host: the value, the default and the source of each, and for a limit, what the sandboxes use now and what the host has | As in [Rights](#rights) |
 | `PUT /api/v1/sandboxes/settings` | Sets everything that the UI can set, at once. A setting that the request leaves out returns to its default. | As in [Rights](#rights) |
 | `GET /api/v1/sandboxes/cache` | The [cache](#the-cache) of a host: the ID, the kind, the names, the size and the last use of each image and build, and the sandboxes that need each image | As in [Rights](#rights) |
@@ -1647,7 +1667,7 @@ In a request below `/api/v1/sandboxes`, the query parameter `host` names the hos
 Without it, the request goes to the host of the server.
 
 For `/api/v1/sandboxes/sign-ins`, the query parameter `namespace` names the namespace. Without it, the
-request is for the default namespace. A sign-out names the CLI in `cli`. No request signs a CLI in, since
+request is for the default namespace. A sign-out names the agent in `cli`. No request signs a CLI in, since
 this needs a terminal.
 
 In the settings, memory and disk are in bytes, and `keepUnused` is in seconds. Without a limit, or when

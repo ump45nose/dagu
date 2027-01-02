@@ -21,6 +21,7 @@ import (
 func init() {
 	define(CLI{
 		Name:       "droid",
+		KeyEnv:     "FACTORY_API_KEY",
 		Harness:    droidHarness,
 		SkillAgent: &SkillAgent{ID: "droid"},
 		Model: &ModelAdapter{
@@ -63,7 +64,7 @@ func init() {
 		},
 		// https://docs.factory.com/remote-control: droid uses the key even
 		// if someone is also logged in on the computer.
-		AgentKey: &AgentKey{Env: "FACTORY_API_KEY"},
+		AgentKey: &AgentKey{},
 	})
 }
 

@@ -27,11 +27,11 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/sandbox/storage"
 )
 
-// signInUse is a sandboxed step that runs an agent CLI on the sign-in that
-// Dagu keeps, as far as the definition of its DAG tells.
+// signInUse is a sandboxed step that runs an agent on the sign-in that Dagu
+// keeps, as far as the definition of its DAG tells.
 type signInUse struct {
-	cli  *agentcli.CLI
-	step string
+	agent agentcli.Provider
+	step  string
 	// sandbox is the name of the sandbox of the step, or "" for a sandbox
 	// of the run, and image the image that the step names, or "" where it
 	// leaves it out.
@@ -67,7 +67,7 @@ func (a *API) GetDAGSignIns(ctx context.Context, request api.GetDAGSignInsReques
 	return api.GetDAGSignIns200JSONResponse{Host: host, Missing: missing}, nil
 }
 
-// missingSignIns returns the agent CLIs of signInUses to which a run of dag,
+// missingSignIns returns the agents of signInUses to which a run of dag,
 // started without a choice of profile, gives no credential of their own
 // through its .env files and its profiles either, which have no sign-in for
 // the namespace of the run on the host of the server, and whose sandbox is
@@ -95,7 +95,7 @@ func (a *API) missingSignIns(ctx context.Context, fileName string, dag *ir.DAG) 
 	if err := a.addDefaultProfiles(ctx, given, fileName); err != nil {
 		return nil, err
 	}
-	uses = slices.DeleteFunc(uses, func(use signInUse) bool { return given.credential(use.cli) })
+	uses = slices.DeleteFunc(uses, func(use signInUse) bool { return given.credential(use.agent) })
 	if len(uses) == 0 {
 		return missing, nil
 	}
@@ -125,10 +125,10 @@ func (a *API) missingSignIns(ctx context.Context, fileName string, dag *ir.DAG) 
 		if !made {
 			image = cmp.Or(use.image, defaults.Image)
 		}
-		signedIn := slices.ContainsFunc(signIns, func(in storage.SignIn) bool { return in.CLI == use.cli.Name && in.SignedIn })
-		named := slices.ContainsFunc(missing, func(m api.MissingSignIn) bool { return m.Cli == use.cli.Name })
+		signedIn := slices.ContainsFunc(signIns, func(in storage.SignIn) bool { return in.CLI == use.agent.Name && in.SignedIn })
+		named := slices.ContainsFunc(missing, func(m api.MissingSignIn) bool { return m.Cli == use.agent.Name })
 		if !signedIn && !named && image == sandbox.DefaultImage {
-			missing = append(missing, api.MissingSignIn{Cli: use.cli.Name, Step: use.step, Connection: use.connection})
+			missing = append(missing, api.MissingSignIn{Cli: use.agent.Name, Step: use.step, Connection: use.connection})
 		}
 	}
 	return missing, nil
@@ -188,9 +188,9 @@ func (a *API) signInUses(dag *ir.DAG) []signInUse {
 			}
 		}
 		for _, own := range agentcli.OwnSignIns(*s.step, dag.Harnesses, dag.LLM, requireConnections) {
-			if !given.credential(own.CLI) {
+			if !given.credential(own.Agent) {
 				uses = append(uses, signInUse{
-					cli:        own.CLI,
+					agent:      own.Agent,
 					step:       s.step.Name,
 					sandbox:    box.Name,
 					image:      box.Image,
@@ -292,8 +292,8 @@ func (v variables) with(env []string) variables {
 	return out
 }
 
-// credential reports whether v gives cli a credential of its own, which
+// credential reports whether v gives agent a credential of its own, which
 // takes the place of the sign-in that Dagu keeps.
-func (v variables) credential(cli *agentcli.CLI) bool {
-	return slices.ContainsFunc(cli.Sandbox.CredentialVars(), func(name string) bool { return v[name] })
+func (v variables) credential(agent agentcli.Provider) bool {
+	return slices.ContainsFunc(agent.SandboxVars(), func(name string) bool { return v[name] })
 }

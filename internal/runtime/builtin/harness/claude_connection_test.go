@@ -280,7 +280,10 @@ func setUpStepIn(t *testing.T, base context.Context, name string, step ir.Step, 
 	}
 	binDir := fakeCLIDirs[name]
 
-	dag := &ir.DAG{Name: "release", WorkingDir: t.TempDir(), LLM: &ir.LLMConfig{Connection: "anthropic-main", Model: "claude-sonnet-4-6"}}
+	dag := &ir.DAG{
+		Name: "release", WorkingDir: t.TempDir(), LLM: &ir.LLMConfig{Connection: "anthropic-main", Model: "claude-sonnet-4-6"},
+		Harnesses: testAgents, Connections: []ir.ConnectionRef{{Name: "anthropic-main"}},
+	}
 	ctx := runtime.NewContext(base, dag, "run-1", "", append([]runtime.ContextOption{
 		runtime.WithEnvVars(
 			"PATH="+binDir+":/usr/bin:/bin", "OUT="+run.out, "CONFIG_ENV="+cli.configEnv,

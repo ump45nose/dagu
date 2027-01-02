@@ -79,13 +79,13 @@ func chatMissingConnections(step ir.Step) []error {
 // and the errors of the model, effort, options, and container of each
 // attempt that takes llm.connection, as the load gives them for an own
 // connection. An attempt counts as on one only when dag declares the
-// connection for the attempt's CLI: the snapshot of a run holds no harness
-// definitions, so a custom harness that takes the name of a CLI with an
-// adapter is found by its load, which declares nothing for it.
+// connection for the attempt's CLI: the snapshot of a run holds no definition
+// of a custom harness, so one that takes the name of a CLI with an adapter is
+// found by its load, which declares nothing for it.
 func harnessMissingConnections(dag *ir.DAG, step ir.Step) []error {
 	uses := agentcli.ModelConnections(step, dag.Harnesses, dag.LLM, true)
 	var errs []error
-	for i, attempt := range ir.HarnessAttempts(step.ExecutorConfig.Config) {
+	for i, attempt := range agentcli.Attempts(step.ExecutorConfig.Config, dag.Harnesses) {
 		j := slices.IndexFunc(uses, func(use agentcli.ModelConnection) bool {
 			return use.Attempt == i && declaresUse(dag, use)
 		})
@@ -189,7 +189,7 @@ func InheritedConnectionErrors(dag *ir.DAG, usable func(name, cli string) error)
 func ProtocolEffortErrors(dag *ir.DAG, inherit bool, protocol func(use agentcli.ModelConnection) (connection.Protocol, error)) []error {
 	var errs []error
 	walkSteps(dag, func(step ir.Step, _ string) {
-		attempts := ir.HarnessAttempts(step.ExecutorConfig.Config)
+		attempts := agentcli.Attempts(step.ExecutorConfig.Config, dag.Harnesses)
 		for _, use := range agentcli.ModelConnections(step, dag.Harnesses, dag.LLM, inherit) {
 			effort, _ := attempts[use.Attempt]["effort"].(string)
 			cli, ok := agentcli.Lookup(use.Provider)

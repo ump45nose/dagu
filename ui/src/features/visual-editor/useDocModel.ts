@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { InheritedHarness } from '@/features/dags/components/dag-editor/harnesses';
 import type { DagDocModel, DagType } from './contracts';
 import { parseDagDocLenient } from './doc';
 
@@ -30,17 +31,19 @@ export interface DocModelState {
  * rest of the text does not parse, the model of the last text that parsed
  * stays, and `frozen` is true. Until a text parses, the model is the current
  * one, with `ok` false. `inheritedType` is the type of a DAG whose text has
- * no `type` key: the type of the base config.
+ * no `type` key: the type of the base config. `inheritedHarness` holds the
+ * agents of the base config.
  */
 export function useDocModel(
   text: string,
   inheritedType?: DagType,
+  inheritedHarness?: InheritedHarness,
   delayMs: number = DOC_MODEL_DELAY_MS
 ): DocModelState {
   const [parsedText, setParsedText] = useState(text);
   const parsed = useMemo(
-    () => parseDagDocLenient(parsedText, inheritedType),
-    [parsedText, inheritedType]
+    () => parseDagDocLenient(parsedText, inheritedType, inheritedHarness),
+    [parsedText, inheritedType, inheritedHarness]
   );
   const settled = parsed.ok && parsed.parseErrors.length === 0;
   const wait = settled ? delayMs : Math.min(delayMs, FROZEN_MODEL_DELAY_MS);

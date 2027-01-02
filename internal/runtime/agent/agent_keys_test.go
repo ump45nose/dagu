@@ -28,7 +28,7 @@ func TestAgent_RequireConnectionsRefusesAgentKey(t *testing.T) {
 	require.NoError(t, err)
 	keys := store.NewAgentKeyStore(testutil.NewMemoryBackend().Collection(persis.CollectionAgentKeys), enc)
 	for _, name := range []string{"amp", "copilot"} {
-		key, err := agentkey.New(name, "made-up-key")
+		key, err := agentkey.New(agentkey.Agents(nil), name, "made-up-key")
 		require.NoError(t, err)
 		require.NoError(t, keys.Set(t.Context(), key))
 	}

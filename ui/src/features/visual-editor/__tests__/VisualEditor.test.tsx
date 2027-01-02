@@ -557,22 +557,28 @@ describe.skipIf(realSchema === null)('VisualEditor', () => {
     }
   });
 
-  it('suggests the harnesses that the host gives as providers', () => {
+  it('suggests the agents of the base config and the document first', () => {
     renderEditorWithBar({
-      initial: `steps:
+      initial: `harnesses:
+  team-agent:
+    binary: team-agent
+steps:
   - name: agent
     action: harness.run
     with:
       prompt: Write tests
 `,
-      harnesses: ['team-agent'],
+      inheritedHarness: { agents: [{ name: 'claude-work', cli: 'claude' }] },
     });
     openForm('ve-canvas-node-steps[0]');
     const inspector = within(screen.getByTestId('ve-inspector'));
     fireEvent.focus(inspector.getByRole('combobox', { name: 'Agent CLI' }));
     expect(
-      inspector.getByRole('option', { name: 'team-agent' })
-    ).toBeInTheDocument();
+      inspector
+        .getAllByRole('option')
+        .slice(0, 3)
+        .map((option) => option.textContent)
+    ).toEqual(['claude-work', 'team-agent', 'aider']);
   });
 
   it('offers the connections that the host gives in a connection field', () => {

@@ -64,9 +64,12 @@ var _ executor.TurnReceiptSettler = (*harnessExecutor)(nil)
 type providerConfig struct {
 	name string
 	// cli is the built-in CLI of the attempt, or nil for an entry of
-	// harnesses, which definition holds.
+	// harnesses without cli, which definition holds.
 	cli        *agentcli.CLI
 	definition *ir.HarnessDefinition
+	// registered is the registered agent of the attempt, whose CLI is cli, or
+	// nil.
+	registered *ir.RegisteredAgent
 	flags      map[string]any
 	// args go after the prefix arguments of the CLI: the adapter of a model
 	// connection can add them.
@@ -650,7 +653,11 @@ func (e *harnessExecutor) runOnce(ctx context.Context, cfg providerConfig) (*os.
 	// Dagu reads no usage of a CLI in a container, which runs on its own
 	// sign-in. On the host, the attempt reads it (runSubprocessOnce).
 	if e.step.Container != nil || hasRootContainer {
-		modelusage.FromContext(ctx).MarkNotReported(cfg.name)
+		modelusage.FromContext(ctx).MarkNotReported(cfg.usageName())
+		if err := cfg.provider().ContainerError(); err != nil {
+			e.exitCode = 1
+			return nil, fmt.Errorf("harness: %w", err)
+		}
 	}
 
 	if e.step.Container != nil {
@@ -762,7 +769,10 @@ func (e *harnessExecutor) runSubprocessOnce(ctx context.Context, cfg providerCon
 		}
 		env := at.environ(e.sandbox.Env())
 		if at.conn == nil {
-			if signIn, err = e.sandbox.SignIn(at.cfg.cli); err != nil {
+			if signIn, err = e.sandbox.SignIn(at.cfg.provider()); err == nil {
+				env, err = e.sandboxLogin(at, env, signIn)
+			}
+			if err != nil {
 				e.exitCode = 1
 				return nil, fmt.Errorf("harness: %w", err)
 			}
@@ -818,7 +828,7 @@ func (e *harnessExecutor) runSubprocessOnce(ctx context.Context, cfg providerCon
 		reason = conn.settle()
 	}
 	if !conn.meteredUsage() && !at.usage.settle(ctx) {
-		modelusage.FromContext(ctx).MarkNotReported(cfg.name)
+		modelusage.FromContext(ctx).MarkNotReported(cfg.usageName())
 	}
 	var missed error
 	if err == nil && at.gateway != nil {
@@ -839,24 +849,32 @@ func (e *harnessExecutor) runSubprocessOnce(ctx context.Context, cfg providerCon
 	if err != nil && conn != nil {
 		return out, conn.failed(err, reason)
 	}
-	if err != nil && e.sandbox != nil {
-		return out, e.signInHint(cfg, signIn, err)
+	if err != nil {
+		return out, e.signInHint(at, signIn, err)
 	}
-	return out, err
+	return out, nil
 }
 
-// signInHint adds to err, the failure of an attempt in the sandbox of the
-// step, how to give its CLI a sign-in or a key, when the CLI said that it
-// has neither. signIn is what the attempt got of the sign-in that Dagu
-// keeps.
-func (e *harnessExecutor) signInHint(cfg providerConfig, signIn sandboxstep.SignIn, err error) error {
-	if cfg.cli == nil || cfg.cli.Sandbox == nil || cfg.cli.Sandbox.NotSignedIn == "" || !strings.Contains(err.Error(), cfg.cli.Sandbox.NotSignedIn) {
+// signInHint adds to err, the failure of an attempt without a model connection,
+// how to give its CLI a login, when the CLI said that it has none: a key for one
+// that Dagu keeps, and a sign-in or a key in the sandbox of the step. signIn is
+// what the attempt got of the sign-in that Dagu keeps.
+func (e *harnessExecutor) signInHint(at *cliAttempt, signIn sandboxstep.SignIn, err error) error {
+	agent := at.cfg.provider()
+	if agent.CLI == nil || agent.CLI.Sandbox == nil || agent.CLI.Sandbox.NotSignedIn == "" || !strings.Contains(err.Error(), agent.CLI.Sandbox.NotSignedIn) {
 		return err
 	}
-	if hint := e.sandbox.NotSignedIn(cfg.cli, cfg.binaryName(), signIn); hint != "" {
-		return fmt.Errorf("%w\n%s", err, hint)
+	var hint string
+	switch {
+	case at.key != "":
+		hint = fmt.Sprintf("%s did not accept the key that Dagu keeps for %s: set it again with %q", agent.CLI.Name, agent.Name, setKeyCommand(agent))
+	case e.sandbox != nil:
+		hint = e.sandbox.NotSignedIn(agent, at.cfg.binaryName(), signIn)
 	}
-	return err
+	if hint == "" {
+		return err
+	}
+	return fmt.Errorf("%w\n%s", err, hint)
 }
 
 // hostStart returns the start of the CLI of attempt at on the host, with
@@ -868,6 +886,11 @@ func (e *harnessExecutor) hostStart(ctx context.Context, cfg providerConfig, at 
 	cmd, err := e.invocationCommand(ctx, cfg, args, stdin, stdout, stderr)
 	if err != nil {
 		return nil, err
+	}
+	if at.conn == nil {
+		if cmd.Env, err = at.hostLogin(cmd.Env, cfg.provider().HostVars()); err != nil {
+			return nil, fmt.Errorf("harness: %w", err)
+		}
 	}
 	cmd.Env = at.environ(cmd.Env)
 	if cmd.Dir != "" {
@@ -1528,6 +1551,11 @@ func newHarness(ctx context.Context, step ir.Step) (executor.Executor, error) {
 		return nil, fmt.Errorf("harness: prompt files must be resolved before executor creation")
 	}
 	env := runtime.GetEnv(ctx)
+	var defs ir.HarnessDefinitions
+	if env.DAG != nil {
+		defs = env.DAG.Harnesses
+	}
+	step.ExecutorConfig.Config = agentOptions(step.ExecutorConfig, defs)
 	uses, err := checkModelConnections(ctx, step, env.DAG)
 	if err != nil {
 		return nil, err
@@ -1543,10 +1571,6 @@ func newHarness(ctx context.Context, step ir.Step) (executor.Executor, error) {
 	}
 	cfg := normalizeConfigMap(step.ExecutorConfig.Config)
 	delete(cfg, "skills")
-	var defs ir.HarnessDefinitions
-	if env.DAG != nil {
-		defs = env.DAG.Harnesses
-	}
 	configs, err := buildProviderConfigs(cfg, defs)
 	if err != nil {
 		return nil, err
@@ -1647,22 +1671,54 @@ func dropInheritedRemoteOptions(cfg *providerConfig, metadata map[string]any) {
 		return
 	}
 	remote := cfg.definition.IsRemote()
-	var keys []string
+	for _, key := range inheritedOptions(metadata) {
+		if key == acpSessionKey || (remote && !agentcli.IsReservedKey(key)) {
+			delete(cfg.flags, key)
+		}
+	}
+}
+
+// inheritedOptions returns the DAG-level options that metadata, that of a
+// step whose provider is a reference, lists.
+func inheritedOptions(metadata map[string]any) []string {
 	switch inherited := metadata[ir.HarnessInheritedOptionsKey].(type) {
 	case []string:
-		keys = inherited
+		return inherited
 	case []any: // decoded from a persisted step
+		keys := make([]string, 0, len(inherited))
 		for _, key := range inherited {
 			if name, ok := key.(string); ok {
 				keys = append(keys, name)
 			}
 		}
+		return keys
 	}
-	for _, key := range keys {
-		if key == acpSessionKey || (remote && !agentcli.IsReservedKey(key)) {
-			delete(cfg.flags, key)
+	return nil
+}
+
+// agentOptions returns the options of config, those of a harness step, with
+// the connection, the model, and the effort level of each registered agent
+// that they name. An agent that a reference selected keeps none of the
+// DAG-level options that were written for another.
+func agentOptions(config ir.ExecutorConfig, defs ir.HarnessDefinitions) map[string]any {
+	options := config.Config
+	name, _ := options["provider"].(string)
+	name = strings.TrimSpace(name)
+	inherited := inheritedOptions(config.Metadata)
+	if agentcli.Resolve(name, defs).Registered != nil && !slices.Contains(inherited, "provider") &&
+		config.Metadata[ir.HarnessInheritedFromKey] != name {
+		options = maps.Clone(options)
+		for _, key := range inherited {
+			delete(options, key)
 		}
 	}
+	attempts := agentcli.Attempts(options, defs)
+	options = attempts[0]
+	if len(attempts) > 1 {
+		options = maps.Clone(options)
+		options["fallback"] = attempts[1:]
+	}
+	return options
 }
 
 func buildProviderConfigs(cfg map[string]any, defs ir.HarnessDefinitions) ([]providerConfig, error) {
@@ -1795,7 +1851,7 @@ func resolveProvider(cfg map[string]any, defs ir.HarnessDefinitions) (providerCo
 	case provider.Definition != nil:
 		return providerConfig{name: providerName, definition: cloneDefinition(provider.Definition)}, nil
 	case provider.CLI != nil:
-		return providerConfig{name: providerName, cli: provider.CLI}, nil
+		return providerConfig{name: providerName, cli: provider.CLI, registered: provider.Registered}, nil
 	}
 	return providerConfig{}, fmt.Errorf("harness: unknown provider %q; registered: %v", providerName, knownProviders(defs))
 }
@@ -2023,7 +2079,17 @@ func validateProviderConfig(cfg map[string]any, allowFallback bool) error {
 
 // provider returns the provider of the attempt.
 func (cfg providerConfig) provider() agentcli.Provider {
-	return agentcli.Provider{Name: cfg.name, Definition: cfg.definition, CLI: cfg.cli}
+	return agentcli.Provider{Name: cfg.name, Definition: cfg.definition, Registered: cfg.registered, CLI: cfg.cli}
+}
+
+// usageName returns the name under which the run records the usage of the
+// attempt: that of its CLI, whatever login it ran on, or of its entry of
+// harnesses.
+func (cfg providerConfig) usageName() string {
+	if cfg.cli != nil {
+		return cfg.cli.Name
+	}
+	return cfg.name
 }
 
 // invocation returns how the attempt runs its CLI.

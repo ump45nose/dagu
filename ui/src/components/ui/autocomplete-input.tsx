@@ -10,6 +10,8 @@ interface AutocompleteInputProps {
   value: string;
   onValueChange: (value: string) => void;
   suggestions: string[];
+  /** Lists the suggestions in their own order, not by name. */
+  keepOrder?: boolean;
   placeholder?: string;
   'aria-label'?: string;
   className?: string;
@@ -22,6 +24,7 @@ function AutocompleteInput({
   value,
   onValueChange,
   suggestions,
+  keepOrder = false,
   placeholder,
   'aria-label': ariaLabel,
   className,
@@ -39,19 +42,14 @@ function AutocompleteInput({
 
   // Filter suggestions based on the input value and sort alphabetically
   const filteredSuggestions = React.useMemo(() => {
-    const unique = [...new Set(suggestions)].filter((item) => item !== '');
-    const sortAlphabetically = (a: string, b: string) =>
-      a.toLowerCase().localeCompare(b.toLowerCase());
-
-    if (!value.trim()) {
-      return unique.sort(sortAlphabetically);
-    }
-
     const searchLower = value.toLowerCase().trim();
-    return unique
-      .filter((item) => item.toLowerCase().includes(searchLower))
-      .sort(sortAlphabetically);
-  }, [value, suggestions]);
+    const matching = [...new Set(suggestions)].filter(
+      (item) => item !== '' && item.toLowerCase().includes(searchLower)
+    );
+    return keepOrder
+      ? matching
+      : matching.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  }, [value, suggestions, keepOrder]);
 
   const highlightedIndex =
     highlightedValue === null

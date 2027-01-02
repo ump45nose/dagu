@@ -101,6 +101,35 @@ func TestSandboxSignIn(t *testing.T) {
 	require.NoDirExists(t, dir)
 }
 
+// A registered agent gets the sign-in under its own name, also in a named
+// sandbox where a person signed its CLI in, and one without a sign-in fails
+// before its CLI starts, with the sign-in of its CLI there or not.
+func TestSandboxSignInRegisteredAgent(t *testing.T) {
+	t.Parallel()
+
+	h := newSandboxHost(t, smallSandboxes)
+	h.dagu.WriteExecutable("stubs/claude", claudeSignInStub)
+	h.dagu.WriteExecutable("stubs/codex", codexSignInStub)
+	signIn(t, h.dataDir(), "default", "codex", "auth.json")
+	signIn(t, h.dataDir(), "default", "claude-work", ".credentials.json")
+	signIn(t, h.dataDir(), "default", "codex-work", "auth.json")
+
+	steps := h.run(t, 0, "run_agent_sign_in.yaml", "STUBS="+h.dagu.ProjectPath("stubs"))
+	for name, want := range map[string]string{
+		"claude_work": "claude-work of the namespace\n",
+		"codex_work":  "codex-work of the namespace\n",
+		"codex_none":  "codex-work of the namespace\n",
+	} {
+		require.Equal(t, "succeeded", steps[name].Status, "%s: %s", name, steps[name].Error)
+		require.Equal(t, want, steps[name].Stdout, name)
+	}
+	require.Contains(t, steps["codex_none"].Stderr, "attempt 1/2 with codex-none failed")
+
+	list := h.dagu.RunWithEnv(h.env, "sandbox", "sign-in")
+	list.ExpectExitCode(0)
+	list.ExpectStdout("CLI          SIGNED IN\nantigravity  no\nclaude       no\nclaude-work  yes\ncodex        yes\ncodex-work   yes\n")
+}
+
 // signIn writes the credential of the agent CLI cli, its file name, where
 // Dagu keeps the sign-in of cli for the namespace whose folder is ns on the
 // host whose data directory is data, as a sign-in of a person does. The

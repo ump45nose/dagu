@@ -110,9 +110,10 @@ func TestCodexSignInEnvironmentLinkedWorkDir(t *testing.T) {
 // sign-in in the system keychain, the error names both ways out.
 func TestCodexSignInEnvironmentMissing(t *testing.T) {
 	t.Parallel()
-	_, err := codexSignInEnvironment([]string{"CODEX_HOME=" + t.TempDir()}, t.TempDir(), t.TempDir())
+	home := t.TempDir()
+	_, err := codexSignInEnvironment([]string{"CODEX_HOME=" + home}, t.TempDir(), t.TempDir())
 	require.ErrorIs(t, err, os.ErrNotExist)
-	require.ErrorContains(t, err, "run `codex login` as the user that runs Dagu, or set connection")
+	require.ErrorContains(t, err, "run `codex login` with CODEX_HOME="+home+" as the user that runs Dagu, or set connection")
 	require.ErrorContains(t, err, "keychain")
 }
 

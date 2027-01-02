@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { JSONSchema, NewStep } from '../contracts';
+import { findReferenceTokens } from '../references/tokens';
 
 function firstType(schema: JSONSchema): string | undefined {
   if (typeof schema.type === 'string') {
@@ -61,7 +62,8 @@ export function requiredWithValues(
 // A placeholder for the user to replace: a fixed model ID goes stale once
 // the provider retires it.
 const LLM = { provider: 'anthropic', model: 'TODO' };
-// The agent CLI of a new agent step, which both agent actions run.
+// A new agent step, which both agent actions run on this CLI in a DAG
+// without a default agent.
 const AGENT = { prompt: 'TODO', provider: 'claude' };
 const XLSX = 'file.xlsx';
 
@@ -181,20 +183,33 @@ const STARTER: Record<string, Record<string, unknown>> = {
  * required fields only; it is left out when there is none, unless
  * `keepEmptyWith` is set (custom actions always take a `with` block).
  * With `dagHasLLM`, a starter leaves its `llm` block out, so the step
- * inherits the DAG-level one.
+ * inherits the DAG-level one. With `defaultAgent`, the default agent of the
+ * DAG, an agent step leaves its `provider` out, unless that is a reference,
+ * which agent.run does not take.
  */
 export function actionTemplate(
   action: string,
   withSchema: JSONSchema | null,
-  options: { keepEmptyWith?: boolean; dagHasLLM?: boolean } = {}
+  options: {
+    keepEmptyWith?: boolean;
+    dagHasLLM?: boolean;
+    defaultAgent?: string;
+  } = {}
 ): NewStep {
-  const { keepEmptyWith = false, dagHasLLM = false } = options;
+  const { keepEmptyWith = false, dagHasLLM = false, defaultAgent } = options;
   const starter = keepEmptyWith ? undefined : STARTER[action];
   const values = starter
     ? structuredClone(starter)
     : requiredWithValues(withSchema);
   if (starter && dagHasLLM) {
     delete values.llm;
+  }
+  if (
+    starter === AGENT &&
+    defaultAgent &&
+    (action === 'harness.run' || findReferenceTokens(defaultAgent).length === 0)
+  ) {
+    delete values.provider;
   }
   if (Object.keys(values).length === 0 && !keepEmptyWith) {
     return { action };

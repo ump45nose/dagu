@@ -86,6 +86,19 @@ describe('actionTemplate', () => {
     });
   });
 
+  it('lets an agent step run the default agent of the DAG', () => {
+    const providerOf = (action: string, defaultAgent?: string) =>
+      actionTemplate(action, null, { defaultAgent }).with?.provider;
+
+    for (const action of ['agent.run', 'harness.run']) {
+      expect(providerOf(action)).toBe('claude');
+      expect(providerOf(action, 'codex-work')).toBeUndefined();
+    }
+    // The server rejects a reference as the provider of an agent.run step.
+    expect(providerOf('harness.run', '${params.AGENT}')).toBeUndefined();
+    expect(providerOf('agent.run', '${params.AGENT}')).toBe('claude');
+  });
+
   it('leaves the starter values out for a custom action', () => {
     expect(
       actionTemplate('http.request', withSchema, { keepEmptyWith: true }).with

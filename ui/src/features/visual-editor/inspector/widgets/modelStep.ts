@@ -50,10 +50,17 @@ export const OLD_CHAT_KEYS = [PROVIDER_PROPERTY, 'base_url', 'api_key_name'];
 const CHAT_COMPLETION_CONSUMER = 'chat.completion';
 
 /**
+ * The name of the agent that an agent step runs: its own provider, or else
+ * the default agent, the provider of the `harness` block. Empty for none.
+ */
+export function stepAgent(provider: unknown, defaults?: ModelDefaults): string {
+  return textOf(provider).trim() || (defaults?.harness?.provider ?? '');
+}
+
+/**
  * The built-in CLI of clis that an agent step of action runs, as the loader
- * resolves its provider: the step's own, or for a harness.run step without
- * one, the provider of the DAG's `harness` block. A custom harness of that
- * name runs in place of a built-in CLI in both actions. Undefined for
+ * resolves its agent (stepAgent). A registered agent runs its CLI. A custom
+ * harness of that name runs in place of a built-in CLI. Undefined for
  * chat.completion, a custom harness, a reference, no provider, and while
  * clis is unknown.
  */
@@ -66,16 +73,11 @@ export function stepCli(
   if (action === 'chat.completion') {
     return undefined;
   }
-  const own = typeof provider === 'string' ? provider.trim() : '';
-  const name =
-    own ||
-    (action === 'harness.run'
-      ? (defaults?.harness?.provider?.trim() ?? '')
-      : '');
-  if (defaults?.harnesses?.includes(name)) {
+  const name = stepAgent(provider, defaults);
+  if (defaults?.harnesses?.custom.includes(name)) {
     return undefined;
   }
-  return findCliProvider(clis, name);
+  return findCliProvider(clis, defaults?.harnesses?.agents[name]?.cli ?? name);
 }
 
 /**
@@ -165,15 +167,14 @@ function useModelChoices(
 
 /**
  * What a step takes with no `connection` (Spec 093 Keys): the inherited
- * connection, the `llm.connection` of the DAG or the namespace, or the
- * `connection` of the DAG's `harness` block for a harness.run step; the
- * CLI's own sign-in; or the provider keys of a chat step. `required` for an
- * agent.run step that cannot use the inherited connection, or has none and
- * cannot run its CLI on the own sign-in.
+ * connection (inheritedOf); the CLI's own sign-in; or the provider keys of a
+ * chat step. `agent` is the registered agent whose connection or login it
+ * is. `required` for an agent.run step that cannot use the inherited
+ * connection, or has none and cannot run its CLI on the own sign-in.
  */
 export type Fallback =
-  | { kind: 'llm'; name: string }
-  | { kind: 'sign-in' }
+  | { kind: 'llm'; name: string; agent?: string }
+  | { kind: 'sign-in'; agent?: string }
   | { kind: 'provider' }
   | { kind: 'required' };
 
@@ -183,7 +184,7 @@ export interface ModelStep {
   consumer: string | null;
   choices: ModelChoicesState;
   fallback: Fallback;
-  /** The model connection that the step takes, its own or the DAG's; empty for none. */
+  /** The model connection that the step takes, its own or the inherited one; empty for none. */
   connection: string;
   /** The choice of that connection, when the choices list it. */
   choice?: ModelChoice;
@@ -191,6 +192,8 @@ export interface ModelStep {
   model: string;
   /** The inherited model, when the step takes it in place of its own. */
   inheritedModel: string;
+  /** The registered agent that the step runs. */
+  agent?: string;
   effort: string;
   /** Whether a chat step has a model list, whose entries name their connections. */
   modelList: boolean;
@@ -206,10 +209,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** An inherited connection and its single model. */
-interface Inherited {
+/** A connection and its single model. */
+interface ConnectionModel {
   connection: string;
   model: string;
+}
+
+/** The connection and model that a step inherits. */
+interface Inherited extends ConnectionModel {
+  /** The `llm` default, whose model is for its connection alone. */
+  llm: ConnectionModel;
+  /** The registered agent of the step. */
+  agent?: string;
 }
 
 /**
@@ -220,7 +231,7 @@ interface Inherited {
 function llmDefaultOf(
   choices: ModelChoicesState,
   defaults: ModelDefaults | undefined
-): Inherited {
+): ConnectionModel {
   const draft = defaults?.llm;
   if (draft?.connection) {
     return { connection: draft.connection, model: draft.model ?? '' };
@@ -235,34 +246,73 @@ function llmDefaultOf(
 }
 
 /**
- * The connection and model that a step of action inherits: for a
- * harness.run step, those of the draft's `harness` block; for another, the
- * `llm` default.
+ * The connection and model that a step of action, whose `with` is values,
+ * inherits. An agent step takes those of the `harness` block, unless it
+ * names a provider itself and is an agent.run step or runs a registered
+ * agent that the block does not name. Then come those of its registered
+ * agent, and for another agent of an agent.run step, `llm.connection`, as
+ * for chat.completion.
  */
-function inheritedOf(
+export function inheritedOf(
   action: ModelAction,
-  choices: ModelChoicesState,
-  defaults: ModelDefaults | undefined
+  values: Record<string, unknown>,
+  defaults: ModelDefaults | undefined,
+  choices: ModelChoicesState = PLAIN
 ): Inherited {
-  if (action !== 'harness.run') {
-    return llmDefaultOf(choices, defaults);
+  const llm = llmDefaultOf(choices, defaults);
+  if (action === 'chat.completion') {
+    return { connection: llm.connection, model: '', llm };
   }
+  const provider = values[PROVIDER_PROPERTY];
+  const name = stepAgent(provider, defaults);
+  const agent = defaults?.harnesses?.agents[name];
+  const block = defaults?.harness;
+  const takesBlock =
+    textOf(provider).trim() === '' ||
+    (action === 'harness.run' && (!agent || name === block?.provider));
+  const takesLlm = action === 'agent.run' && !agent;
   return {
-    connection: defaults?.harness?.connection ?? '',
-    model: defaults?.harness?.model ?? '',
+    connection:
+      (takesBlock && block?.connection) ||
+      agent?.connection ||
+      (takesLlm ? llm.connection : ''),
+    model: (takesBlock && block?.model) || agent?.model || '',
+    llm,
+    agent: agent && name,
   };
+}
+
+/**
+ * The model that a step takes from inherited when it has no `model` key and
+ * runs on connection, or on none when that is empty. `llm.model` is the last
+ * choice, for a step on `llm.connection`.
+ */
+export function inheritedModelOf(
+  values: Record<string, unknown>,
+  inherited: Inherited,
+  connection: string
+): string {
+  if (values[MODEL_PROPERTY] !== undefined) {
+    return '';
+  }
+  const { model, llm } = inherited;
+  return (
+    model || (connection && connection === llm.connection ? llm.model : '')
+  );
 }
 
 function fallbackOf(
   action: ModelAction,
   values: Record<string, unknown>,
   choices: ModelChoicesState,
-  llm: string,
+  { connection: llm, agent }: Inherited,
   agentRunSignIn: boolean
 ): Fallback {
   switch (action) {
     case 'harness.run':
-      return llm ? { kind: 'llm', name: llm } : { kind: 'sign-in' };
+      return llm
+        ? { kind: 'llm', name: llm, agent }
+        : { kind: 'sign-in', agent };
     case 'chat.completion':
       // A model list and the old keys come before llm.connection.
       return values[PROVIDER_PROPERTY] !== undefined ||
@@ -275,12 +325,14 @@ function fallbackOf(
         return { kind: 'required' };
       }
       if (!llm) {
-        return { kind: agentRunSignIn ? 'sign-in' : 'required' };
+        return agentRunSignIn
+          ? { kind: 'sign-in', agent }
+          : { kind: 'required' };
       }
       const usable = choices.choices.connections.some(
         (choice) => choice.name === llm && !choice.disabledReason
       );
-      return usable ? { kind: 'llm', name: llm } : { kind: 'required' };
+      return usable ? { kind: 'llm', name: llm, agent } : { kind: 'required' };
     }
   }
 }
@@ -298,12 +350,12 @@ export function modelStepOf(
   defaults: ModelDefaults | undefined,
   agentRunSignIn: boolean
 ): ModelStep {
-  const llm = inheritedOf(action, choices, defaults);
+  const inherited = inheritedOf(action, values, defaults, choices);
   const fallback = fallbackOf(
     action,
     values,
     choices,
-    llm.connection,
+    inherited,
     agentRunSignIn
   );
   const own = textOf(values[CONNECTION_PROPERTY]);
@@ -317,12 +369,8 @@ export function modelStepOf(
     connection,
     choice: ready?.connections.find((choice) => choice.name === connection),
     model: textOf(values[MODEL_PROPERTY]),
-    inheritedModel:
-      values[MODEL_PROPERTY] === undefined &&
-      connection !== '' &&
-      connection === llm.connection
-        ? llm.model
-        : '',
+    inheritedModel: inheritedModelOf(values, inherited, connection),
+    agent: inherited.agent,
     effort: textOf(values[EFFORT_PROPERTY]),
     modelList: Array.isArray(values[MODEL_PROPERTY]),
   };
@@ -372,7 +420,7 @@ export function usableChoice(step: ModelStep): ModelChoice | undefined {
   return step.choice && !step.choice.disabledReason ? step.choice : undefined;
 }
 
-/** The model that the step takes: its own, or the DAG's `llm.model`. */
+/** The model that the step takes: its own, or the inherited one. */
 function effectiveModel(step: ModelStep): string {
   return step.model || step.inheritedModel;
 }

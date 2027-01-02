@@ -99,7 +99,8 @@ func SupportedConnectionConsumers() []string {
 		ConnectionConsumerHold, ConnectionConsumerLiveRetry, ConnectionConsumerAgentKey,
 	}
 	for _, cli := range agentcli.All() {
-		consumers = append(consumers, agentRunConsumer(cli.Name, agentcli.Provider{Name: cli.Name, CLI: cli}.Type()))
+		provider := agentcli.Provider{Name: cli.Name, CLI: cli}
+		consumers = append(consumers, agentRunConsumer(provider, provider.Type()))
 		if cli.Model != nil {
 			consumers = append(consumers, modelAdapterConsumer(cli.Name))
 		}
@@ -111,12 +112,13 @@ func SupportedConnectionConsumers() []string {
 }
 
 // agentRunConsumer returns the worker consumer of an agent.run step whose
-// provider selects agent.
-func agentRunConsumer(provider string, agent ir.AgentType) string {
-	if agent == ir.AgentCustom || agent == ir.AgentACP {
+// provider selects agent. The snapshot of a run does not hold a provider that
+// is a custom or an ACP agent.
+func agentRunConsumer(provider agentcli.Provider, agent ir.AgentType) string {
+	if agent == ir.AgentCustom || agent == ir.AgentACP || provider.CLI == nil {
 		return agentRunHarnessConsumer
 	}
-	return ConnectionConsumerAgentRun + "." + provider
+	return ConnectionConsumerAgentRun + "." + provider.CLI.Name
 }
 
 // IsAgentRunConsumer reports whether consumer is ConnectionConsumerAgentRun
@@ -237,14 +239,14 @@ func ConnectionConsumers(dag *ir.DAG) []string {
 			}
 			if run := step.AgentRun; run != nil {
 				add(ConnectionConsumerAgentRun)
-				add(agentRunConsumer(run.Provider, run.Agent))
+				add(agentRunConsumer(agentcli.Resolve(run.Provider, dag.Harnesses), run.Agent))
 				for _, entry := range run.Fallback {
-					add(agentRunConsumer(entry.Provider, entry.Agent))
+					add(agentRunConsumer(agentcli.Resolve(entry.Provider, dag.Harnesses), entry.Agent))
 				}
 			}
 			if step.MCPServers() != nil {
 				add(ConnectionConsumerMCPServers)
-				for _, provider := range mcpServerCLIs(step) {
+				for _, provider := range mcpServerCLIs(dag, step) {
 					for _, cli := range agentcli.All() {
 						// A provider that is a reference, which only
 						// harness.run takes, names its CLI only when the
@@ -313,15 +315,20 @@ func hasIdentityKey(dag *ir.DAG) bool {
 	return found
 }
 
-// mcpServerCLIs returns the provider of each attempt of step, fallback
-// entries included, when it is an agent.run or a harness.run step.
-func mcpServerCLIs(step ir.Step) []string {
+// mcpServerCLIs returns the CLI of each attempt of step, fallback entries
+// included, when it is an agent.run or a harness.run step of dag, or the
+// provider of one that selects none.
+func mcpServerCLIs(dag *ir.DAG, step ir.Step) []string {
 	if step.ExecutorConfig.Type != "harness" {
 		return nil
 	}
 	var providers []string
 	for _, attempt := range ir.HarnessAttempts(step.ExecutorConfig.Config) {
-		providers = append(providers, harnessProviderName(attempt))
+		provider := agentcli.Resolve(harnessProviderName(attempt), dag.Harnesses)
+		if provider.CLI != nil {
+			provider.Name = provider.CLI.Name
+		}
+		providers = append(providers, provider.Name)
 	}
 	return providers
 }
@@ -608,8 +615,9 @@ func missingConnectionModel(name string) error {
 // step (Spec 093 "Keys", "Errors"): a connection is a literal name on a
 // provider with an adapter, never beside a provider that is a reference,
 // and has a model; the effort is a level that the CLI accepts; and no option
-// or container of the step changes what the connection decides. A custom
-// harness passes connection to its CLI as a flag in an attempt without args.
+// or container of the step changes what the connection decides, or the login
+// of a registered agent. A custom harness passes connection to its CLI as a
+// flag in an attempt without args.
 func checkHarnessConnections(ctx stepBuildContext, step *ir.Step) ir.ErrorList {
 	if step.ExecutorConfig.Type != "harness" || step.AgentRun != nil {
 		return nil
@@ -625,14 +633,17 @@ func checkHarnessConnections(ctx stepBuildContext, step *ir.Step) ir.ErrorList {
 	add := func(field string, err error) {
 		errs = append(errs, ir.NewValidationError(field, nil, err))
 	}
-	attempts := ir.HarnessAttempts(step.ExecutorConfig.Config)
+	attempts := agentcli.Attempts(step.ExecutorConfig.Config, defs)
 	for i, attempt := range attempts {
+		provider := harnessProviderName(attempt)
 		raw, ok := attempt[ir.HarnessConnectionKey]
 		if !ok {
+			if err := agentcli.Resolve(provider, defs).ContainerError(); inContainer && err != nil {
+				add(harnessAttemptField(i)+"provider", err)
+			}
 			continue
 		}
 		field := harnessAttemptField(i) + ir.HarnessConnectionKey
-		provider := harnessProviderName(attempt)
 		switch {
 		case strings.Contains(provider, "${"):
 			add(field, errReferenceProviderConnection)
@@ -710,9 +721,9 @@ func adapterMissing(provider string) error {
 // as the run does under ai.require_connections. steps is nil when a step of
 // that name does not use conn.
 //
-// The DAG of a run's snapshot holds no harness definitions, so an attempt
-// of a CLI counts only when the DAG declares conn for that CLI, as its load
-// did with the definitions: a custom harness named like a CLI with an
+// The DAG of a run's snapshot holds no definition of a custom harness, so an
+// attempt of a CLI counts only when the DAG declares conn for that CLI, as its
+// load did with the definitions: a custom harness named like a CLI with an
 // adapter declares none.
 func ModelConnectionStep(dag *ir.DAG, stepName, conn string) (found bool, steps [][]string) {
 	uses := true

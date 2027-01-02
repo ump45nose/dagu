@@ -1543,10 +1543,13 @@ export const baseJapanese = {
   'Edit the other fields in YAML':
     'その他のフィールドは YAML で編集してください',
   'Namespace default ({name})': '名前空間の既定 ({name})',
+  'Connection of {agent} ({name})': '{agent} の接続 ({name})',
   "The CLI's own sign-in": 'CLI 自身のサインイン',
+  'The login of {agent}': '{agent} のサインイン',
   "No connection: the step's provider settings":
     '接続なし: ステップのプロバイダー設定',
   'Namespace default model ({model})': '名前空間の既定モデル ({model})',
+  'Model of {agent} ({model})': '{agent} のモデル ({model})',
   'Choose a model': 'モデルを選択',
   'Search models': 'モデルを検索',
   'No matching models': '一致するモデルがありません',
@@ -1561,6 +1564,7 @@ export const baseJapanese = {
   'The provider rejected the key of {connection}. A manager can rotate it on the Connections page.':
     'プロバイダーが {connection} のキーを拒否しました。マネージャーは接続ページでキーをローテーションできます。',
   'Agent CLI': 'エージェント CLI',
+  'Default agent: {name}': '既定のエージェント: {name}',
   Model: 'モデル',
   Effort: '推論の強さ',
   "Couldn't load the model choices.": 'モデルの候補を読み込めませんでした。',

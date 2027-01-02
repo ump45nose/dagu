@@ -15,7 +15,9 @@ import (
 // built-in CLI nor an entry of harnesses takes, a built-in tool that a
 // built-in CLI lacks, built-in tools that it does not turn on together, the
 // rules of Spec 093 that need no catalog, and an output_schema that is not
-// closed. Any other name of a provider can be an entry of harnesses.
+// closed. Any other name of a provider can be an entry of harnesses. A step
+// without provider can have a default agent, and one without the model of its
+// connection can take it from llm or from a registered agent.
 func TestDAGSchemaAgentRun(t *testing.T) {
 	t.Parallel()
 
@@ -33,6 +35,8 @@ func TestDAGSchemaAgentRun(t *testing.T) {
 		step("", "provider: codex, mcp_servers: [{ connection: tracker }]"),
 		step("", "provider: pi"),
 		step("", "provider: my-cli"),
+		step("", "max_tool_calls: 5"),
+		step("", "provider: claude-work, connection: cle1, fallback: [{ provider: claude-home, connection: cle2 }]"),
 		step("", "provider: claude, mcp_servers: [docs, { connection: tracker, tools: [search], unattended: [search] }]"),
 		step("    output_schema: { type: object, additionalProperties: false, properties: {} }\n", "provider: codex"),
 		// Every provider gets output_schema, through a typed reply when it
@@ -55,7 +59,6 @@ func TestDAGSchemaAgentRun(t *testing.T) {
 	}
 	for _, doc := range []string{
 		"steps:\n  - action: agent.run\n    with: { provider: claude }\n",
-		"steps:\n  - action: agent.run\n    with: { prompt: hi }\n",
 		step("", "provider: '${PROVIDER}'"),
 		step("", "provider: ' '"),
 		step("", "provider: claude, bogus: 1"),
@@ -74,7 +77,6 @@ func TestDAGSchemaAgentRun(t *testing.T) {
 		step("", "provider: codex, tools: { builtin: {} }"),
 		step("", "provider: claude, mcp_servers: [{ connection: tracker, bogus: 1 }]"),
 		step("", "provider: claude, connection: '${CONN}', model: m"),
-		step("", "provider: claude, connection: cle1"),
 		step("", "provider: claude, effort: extreme"),
 		step("    output_schema: { type: object }\n", "provider: claude"),
 		step("    output_schema: { type: string }\n", "provider: claude"),
@@ -104,6 +106,35 @@ func TestDAGSchemaAgentRunEntryNamedLikeCLI(t *testing.T) {
 			doc := head + key + " }\n"
 			require.NoError(t, resolved.Validate(mustParseYAMLDocument(t, doc)), doc)
 		}
+	}
+}
+
+// An entry of harnesses with cli is a registered agent, which takes its own
+// keys alone, each of them literal.
+func TestDAGSchemaRegisteredAgent(t *testing.T) {
+	t.Parallel()
+
+	resolved := mustResolveDAGSchema(t)
+	entry := func(text string) any {
+		return mustParseYAMLDocument(t, "harnesses:\n  claude-work: { "+text+" }\nsteps:\n  - run: echo\n")
+	}
+	for _, text := range []string{
+		"cli: claude",
+		"cli: claude, config_dir: ~/.claude-work, model: opus, effort: high",
+		"cli: claude, connection: anthropic-main, model: opus",
+	} {
+		require.NoError(t, resolved.Validate(entry(text)), text)
+	}
+	for _, text := range []string{
+		"cli: my-agent",
+		"cli: claude, binary: claude",
+		"cli: claude, connection: '${CONNECTION}'",
+		"cli: claude, config_dir: '${DIR}'",
+		"cli: claude, model: $MODEL",
+		"cli: claude, effort: extreme",
+		"config_dir: ~/.claude-work",
+	} {
+		require.Error(t, resolved.Validate(entry(text)), text)
 	}
 }
 

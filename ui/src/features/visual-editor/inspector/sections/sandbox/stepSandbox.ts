@@ -396,9 +396,10 @@ function whatStepRuns(
 
 /**
  * Whether the provider of an agent step, or one of its fallback entries,
- * is a remote agent of the harnesses of the DAG. When inheritsHarness, a
- * step without its own provider or fallback takes those of the harness
- * block of the DAG, as a harness step does and an agent.run step does not.
+ * is a remote agent of the harnesses of the DAG. A step without its own
+ * provider takes that of the harness block of the DAG, and its fallback.
+ * When inheritsHarness, a step with a provider takes the fallback too, as a
+ * harness step does and an agent.run step does not.
  */
 function reachesRemoteAgent(
   step: Record<string, unknown>,
@@ -406,8 +407,8 @@ function reachesRemoteAgent(
   inheritsHarness: boolean
 ): boolean {
   const own = [step.with, step.config].find(isPlainObject) ?? {};
-  const inherited =
-    inheritsHarness && isPlainObject(dag.harness) ? dag.harness : {};
+  const inherits = inheritsHarness || trimmed(own.provider) === '';
+  const inherited = inherits && isPlainObject(dag.harness) ? dag.harness : {};
   const definitions = isPlainObject(dag.harnesses) ? dag.harnesses : {};
   const fallback = 'fallback' in own ? own.fallback : inherited.fallback;
   const providers = [

@@ -1527,10 +1527,13 @@ export const baseEnglish = {
   "Couldn't load the connections.": "Couldn't load the connections.",
   'Edit the other fields in YAML': 'Edit the other fields in YAML',
   'Namespace default ({name})': 'Namespace default ({name})',
+  'Connection of {agent} ({name})': 'Connection of {agent} ({name})',
   "The CLI's own sign-in": "The CLI's own sign-in",
+  'The login of {agent}': 'The login of {agent}',
   "No connection: the step's provider settings":
     "No connection: the step's provider settings",
   'Namespace default model ({model})': 'Namespace default model ({model})',
+  'Model of {agent} ({model})': 'Model of {agent} ({model})',
   'Choose a model': 'Choose a model',
   'Search models': 'Search models',
   'No matching models': 'No matching models',
@@ -1545,6 +1548,7 @@ export const baseEnglish = {
   'The provider rejected the key of {connection}. A manager can rotate it on the Connections page.':
     'The provider rejected the key of {connection}. A manager can rotate it on the Connections page.',
   'Agent CLI': 'Agent CLI',
+  'Default agent: {name}': 'Default agent: {name}',
   Model: 'Model',
   Effort: 'Effort',
   "Couldn't load the model choices.": "Couldn't load the model choices.",

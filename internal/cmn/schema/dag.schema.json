@@ -904,11 +904,11 @@
     },
     "harness": {
       "$ref": "#/definitions/harnessDefaultsConfig",
-      "description": "Default harness configuration for coding-agent actions in the DAG. Steps with action: harness.run inherit these defaults. Step-level with overrides primary keys and replaces DAG-level fallback when fallback is set."
+      "description": "Default agent and its configuration. Steps with action: harness.run inherit these defaults. Step-level with overrides primary keys and replaces DAG-level fallback when fallback is set. A step with action: agent.run and no provider takes provider, connection, model, effort, and fallback, and a registered agent with another name than provider takes only fallback."
     },
     "harnesses": {
       "$ref": "#/definitions/harnessDefinitions",
-      "description": "Reusable custom harness definitions available to harness steps. Each definition describes how to invoke a named harness CLI; steps reference definitions via with.provider."
+      "description": "Agents that the steps reference via with.provider. An entry with cli registers an agent: a built-in CLI and one login of it. Any other entry describes how to invoke a custom CLI or an ACP agent."
     },
     "steps": {
       "oneOf": [
@@ -6198,15 +6198,42 @@
         }
       }
     },
+    "harnessRegisteredAgent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cli"],
+      "properties": {
+        "cli": {
+          "type": "string",
+          "enum": ["aider", "amp", "antigravity", "claude", "cline", "codex", "copilot", "cursor", "deepseek", "droid", "gemini", "goose", "grok", "kilo", "kimi", "kiro", "omp", "opencode", "pi", "qwen"],
+          "description": "Built-in CLI of the agent. The entry has the name of the CLI, or one that starts with it and a hyphen, such as claude-work."
+        },
+        "connection": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "description": "Model connection that is the login of the agent (Spec 093), for a CLI with a model adapter."
+        },
+        "config_dir": {
+          "type": "string",
+          "minLength": 1,
+          "not": { "pattern": "\\$(\\{[^}]+\\}|[A-Za-z_]\\w*|[0-9]+)" },
+          "description": "Folder of the login on the host that runs the step, as CLAUDE_CONFIG_DIR of claude or CODEX_HOME of codex names it. Only for those CLIs. A leading ~ is the home directory of the user that runs Dagu."
+        },
+        "model": { "type": "string", "minLength": 1, "not": { "pattern": "\\$(\\{[^}]+\\}|[A-Za-z_]\\w*|[0-9]+)" }, "description": "Model of a step that sets none." },
+        "effort": { "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"], "description": "Effort level of a step that sets none." }
+      },
+      "description": "A registered agent: a name for a built-in CLI and one login of it (Spec 067 \"Registered agents\"). An agent with another name than that of its CLI never runs on the login that the CLI has. Each value is literal."
+    },
     "harnessDefinitions": {
       "type": "object",
       "additionalProperties": {
         "oneOf": [
           { "$ref": "#/definitions/harnessNamedDefinition" },
+          { "$ref": "#/definitions/harnessRegisteredAgent" },
           { "type": "null" }
         ]
       },
-      "description": "Reusable named custom harness definitions. Null entries remove inherited definitions from base config."
+      "description": "Registered agents and custom harness definitions, by name. Null entries remove inherited definitions from base config."
     },
     "harnessProvider": {
       "anyOf": [
@@ -6217,10 +6244,10 @@
         },
         {
           "type": "string",
-          "description": "Custom harness from the top-level harnesses, or a ${VAR} reference."
+          "description": "Entry of the top-level harnesses, or a ${VAR} reference."
         }
       ],
-      "description": "Harness provider name: a built-in CLI provider or a custom top-level harnesses entry. Supports ${VAR} interpolation."
+      "description": "Harness provider name: a built-in CLI provider or a top-level harnesses entry, a registered agent or a custom harness. Supports ${VAR} interpolation."
     },
     "harnessProviderConfig": {
       "type": "object",
@@ -7812,13 +7839,7 @@
               "effort": { "$ref": "#/definitions/agentRunActionConfig/properties/effort" },
               "args": { "$ref": "#/definitions/agentRunArgs" }
             },
-            "required": ["provider"],
-            "allOf": [
-              {
-                "if": { "required": ["connection"] },
-                "then": { "required": ["model"] }
-              }
-            ]
+            "required": ["provider"]
           },
           "description": "Providers that run the step, in order, after an attempt that fails with auth_required, rate_limited or error. Each entry runs under the other keys of the step, which its provider must take. A chat or conversation step takes no fallback."
         },
@@ -7827,12 +7848,12 @@
             { "type": "string", "enum": ["aider", "amp", "antigravity", "claude", "cline", "codex", "copilot", "cursor", "deepseek", "droid", "gemini", "goose", "grok", "kilo", "kimi", "kiro", "omp", "opencode", "pi", "qwen"], "description": "Built-in CLI." },
             { "type": "string", "pattern": "\\S", "not": { "pattern": "\\$\\{" }, "description": "An entry of harnesses." }
           ],
-          "description": "The agent provider: an entry of harnesses, which comes before a built-in CLI of the same name, or a built-in CLI (Spec 091 \"Provider\"). The value is a literal name, not a reference. A key that needs a capability that the provider lacks is a validation error. The step needs a provider."
+          "description": "The agent provider: an entry of harnesses, which comes before a built-in CLI of the same name, or a built-in CLI (Spec 091 \"Provider\"). The value is a literal name, not a reference. A key that needs a capability that the provider lacks is a validation error. A step without provider runs the default agent, harness.provider of the DAG or the base config."
         },
         "connection": {
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
-          "description": "Name of a model connection of the namespace (Spec 093). The value is a name, not a reference. The step then needs a model."
+          "description": "Name of a model connection of the namespace (Spec 093). The value is a name, not a reference. The step then needs a model, its own or that of its registered agent."
         },
         "model": { "type": "string", "minLength": 1, "description": "Model ID of the connection, or an alias that the CLI lists. The value can be a reference. Model names do not translate between providers." },
         "effort": {
@@ -7870,16 +7891,9 @@
           "description": "ACP session configuration options to set before the prompt, in order: each item maps an option ID that the agent advertises to one of its values. Only an ACP provider accepts it (Spec 067)."
         }
       },
-      "required": ["provider"],
       "oneOf": [
         { "required": ["prompt"] },
         { "required": ["prompt_files"] }
-      ],
-      "allOf": [
-        {
-          "if": { "required": ["connection"] },
-          "then": { "required": ["model"] }
-        }
       ],
       "description": "Configuration for action: agent.run. The action runs the CLI agent of an agent provider (Spec 091). Each key has the same meaning for every agent provider, and a key that needs a capability that the provider lacks is a validation error."
     },

@@ -265,7 +265,9 @@ its models URL has no list either.
 | `effort` | How hard the model thinks: `low`, `medium`, `high`, `xhigh` or `max`. `chat.completion` has the key `thinking` instead ([Spec 059](059-chat-completion.md)). |
 
 An entry of `fallback` in `agent.run` and `harness.run` takes the same three keys. `harness.run` also takes them
-from the block `harness` of the DAG ([Spec 067](067-harness.md#defaults-for-a-dag)).
+from the block `harness` of the DAG ([Spec 067](067-harness.md#defaults-for-a-dag)), and so does an `agent.run` step
+without `provider` ([Spec 091](091-agent-node.md#default-agent)). A
+[registered agent](067-harness.md#registered-agents) can have them in its entry of `harnesses`.
 
 The `llm` block of a DAG takes `connection` and `model`, as a default for its steps. In the base config, it is
 the default for every DAG of the namespace:
@@ -297,6 +299,11 @@ For a CLI that [can use a model connection](#clis), the connection is:
 This holds for the step and for each entry of `fallback` on its own. `ai.require_connections` refuses the
 own sign-in in both columns, and `harness.run` then uses `llm.connection` instead. See [Policy](#policy).
 
+**Registered agents.** A [registered agent](067-harness.md#registered-agents) is a name for a CLI and one login of
+it. Without a `connection` of the step, it uses the one of its entry. It never uses `llm.connection`, also not under
+`ai.require_connections`, since this is the access of another agent. Without a connection from either place, it runs
+on [its own login](067-harness.md#the-login-of-an-agent).
+
 An `agent.run` step or handler of a base config does not take an `llm.connection` that only the DAG sets. Without
 a connection of its own, it fails validation with `connection_required` in such a DAG.
 
@@ -322,7 +329,8 @@ user. The CLI itself reads and renews it. Dagu only tells the CLI where it is, a
 stores it. Variables that Dagu removes for a connection, such as `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`,
 `GEMINI_API_KEY` and `OPENAI_API_KEY`, are removed here too. A relative `CLAUDE_CONFIG_DIR` or `CODEX_HOME` starts at the working
 directory of the step. On macOS, a relative `CLAUDE_CONFIG_DIR` stays as written, because its text names the entry
-of the keychain.
+of the keychain. `config_dir` of a [registered agent](067-harness.md#the-folder-of-a-login) works like these
+variables.
 
 | | `antigravity` | `claude` | `codex` |
 | --- | --- | --- | --- |
@@ -383,8 +391,8 @@ steps:
 
 #### Which model a step uses
 
-A step with a connection but no `model` uses `llm.model`, when `llm.connection` names the same connection.
-Otherwise validation fails:
+A step with a connection but no `model` uses the model of its registered agent, or else `llm.model`, when
+`llm.connection` names the same connection. Otherwise validation fails:
 
 ```text
 connection "x" needs a model: set model, or set llm.model in the DAG beside llm.connection: x
@@ -397,8 +405,7 @@ connection "x" needs a model: set model, or set llm.model in the DAG beside llm.
 - `connection` beside a list in `model`
 - `connection` on a `harness.run` step or `fallback` entry whose `provider` is a reference
 
-A provider that the DAG defines in `harnesses` cannot use a model connection
-([Spec 067](067-harness.md#arguments)).
+A [custom CLI](067-harness.md#adding-a-cli) or an ACP agent of `harnesses` cannot use a model connection.
 
 ### Choosing the protocol
 
@@ -416,10 +423,10 @@ An administrator can require that every model step uses a model connection, with
 `connection_required` before the run starts:
 
 - a `chat.completion` step, or an entry of its list, that uses `provider`
-- a `harness.run` attempt that has no connection. It first tries `llm.connection`, and fails when there is none
-  or the CLI cannot use it.
+- a `harness.run` attempt that has no connection. A built-in CLI first tries `llm.connection`, and fails when
+  there is none or the CLI cannot use it.
 - a `harness.run` attempt of a provider that cannot use a model connection, or whose `provider` is a reference
-- an `agent.run` attempt that has no connection, neither its own nor `llm.connection`
+- an `agent.run` attempt that has no connection, neither its own nor, for a built-in CLI, `llm.connection`
 
 An [agent key](067-harness.md#agent-keys) is not a model connection, because the agent can read it. A step that
 would use one fails too.
@@ -623,7 +630,7 @@ The editor shows the same fields for each kind of model step:
 
 | Field | Content |
 | --- | --- |
-| Agent CLI | The CLI. A chat step does not have this field. |
+| Agent CLI | The CLI or the [registered agent](067-harness.md#registered-agents). Registered agents come first. Empty, it names the [default agent](091-agent-node.md#default-agent). A chat step does not have this field. |
 | Connection | The connections of the namespace. One that the step cannot use is disabled and shows the reason. |
 | Model | Suggestions from the models list and the aliases. You can also type any ID or a reference. |
 | Effort | The levels that both the CLI and the model accept. |

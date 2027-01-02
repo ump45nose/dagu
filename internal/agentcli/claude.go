@@ -25,7 +25,20 @@ import (
 // The provider claude runs Claude Code.
 func init() {
 	define(CLI{
-		Name:       "claude",
+		Name:   "claude",
+		KeyEnv: "ANTHROPIC_API_KEY",
+		// Each wins over a sign-in in the order of credentials of Claude
+		// Code: a token, a profile, workload identity federation, or another
+		// provider.
+		CredentialEnv: []string{
+			"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
+			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+			"CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+		},
+		CredentialPartEnv: []string{
+			"ANTHROPIC_IDENTITY_TOKEN", "ANTHROPIC_IDENTITY_TOKEN_FILE", "AWS_BEARER_TOKEN_BEDROCK",
+			"ANTHROPIC_AWS_API_KEY", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+		},
 		Harness:    claudeHarness,
 		SkillAgent: &SkillAgent{ID: "claude-code", Root: ".claude", DirOption: "--add-dir"},
 		Model: &ModelAdapter{
@@ -97,15 +110,6 @@ func init() {
 			},
 			Release:     &claudeRelease,
 			NotSignedIn: "Not logged in · Please run /login",
-			KeyEnv:      "ANTHROPIC_API_KEY",
-			// Each wins over a sign-in in the order of credentials of
-			// Claude Code: a token, a profile, workload identity
-			// federation, or another provider.
-			CredentialEnv: []string{
-				"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
-				"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-				"CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
-			},
 			// Claude Code 2.1.144 and later find the credential store in
 			// the folder of this variable, and the rest in
 			// CLAUDE_CONFIG_DIR. An earlier one ignores it.

@@ -117,7 +117,7 @@ func TestAgentRunProvider(t *testing.T) {
 		{"harnesses entry named claude", "harnesses:\n  claude:\n    binary: my-claude\n", "provider: claude", ir.AgentCustom, ""},
 		{"chat provider", "", "provider: anthropic\n      model: m", "", unknown},
 		{"unknown provider", "", "provider: nowhere-x9", "", unknown},
-		{"no provider", "", "model: m", "", `Step "1": field 'with.provider': agent.run needs a provider; it names the CLI provider`},
+		{"no provider", "", "model: m", "", `Step "1": field 'with.provider': agent.run needs a provider; set it on the step, or set the default agent in harness.provider of the DAG or the base config`},
 		{"value reference", "", "provider: ${PROVIDER}", "", `Step "1": field 'with.provider': provider must be a literal name, not a reference: Dagu routes the run when it loads the DAG`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

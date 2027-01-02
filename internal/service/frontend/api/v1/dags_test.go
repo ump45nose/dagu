@@ -2362,6 +2362,49 @@ steps:
 	require.Equal(t, "string", text["type"])
 }
 
+// The editor learns the default agent and the registered agents of the base
+// config, without where their logins are.
+func TestGetDAGDetails_EditorHintsIncludeInheritedAgents(t *testing.T) {
+	t.Parallel()
+
+	helper := test.Setup(t)
+	require.NoError(t, os.WriteFile(helper.Config.Paths.BaseConfig, []byte(`
+harness:
+  provider: claude-work
+  model: opus
+harnesses:
+  codex-api: { cli: codex, connection: openai-main, model: gpt-5 }
+  claude-work: { cli: claude, config_dir: /srv/claude-work }
+  custom: { binary: my-agent }
+`), 0o600))
+	dag := helper.DAG(t, "name: inherited-agents\nsteps:\n  - run: echo hi\n")
+	apiImpl := localapi.New(
+		helper.DAGRepository,
+		helper.DAGRunRepository,
+		helper.QueueStore,
+		helper.ProcRepository,
+		helper.DAGRunMgr,
+		helper.Config,
+		nil,
+		helper.ServiceRegistry,
+		nil,
+		nil,
+	)
+
+	respObj, err := apiImpl.GetDAGDetails(t.Context(), api.GetDAGDetailsRequestObject{FileName: dag.FileName()})
+	require.NoError(t, err)
+	resp, ok := respObj.(api.GetDAGDetails200JSONResponse)
+	require.True(t, ok)
+	require.NotNil(t, resp.EditorHints)
+	require.Equal(t, &api.InheritedHarnessHint{
+		Provider: new("claude-work"), Model: new("opus"),
+		Agents: []api.InheritedAgentHint{
+			{Name: "claude-work", Cli: "claude"},
+			{Name: "codex-api", Cli: "codex", Connection: new("openai-main"), Model: new("gpt-5")},
+		},
+	}, resp.EditorHints.InheritedHarness)
+}
+
 // A DAG's env includes the env of the global base config, which only
 // developers and above may read, so lower roles see env names without values.
 func TestGetDAGDetailsHidesEnvValuesBelowDeveloper(t *testing.T) {

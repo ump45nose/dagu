@@ -8,7 +8,8 @@ import "github.com/dagucloud/dagu/v3/internal/ir"
 // The provider cursor runs the Cursor CLI, cursor-agent.
 func init() {
 	define(CLI{
-		Name: "cursor",
+		Name:   "cursor",
+		KeyEnv: "CURSOR_API_KEY", KeyAfterLogin: true,
 		Harness: Invocation{
 			Binary: "cursor-agent", FoldScript: true, WorkDirOption: "workspace",
 			Prompt: Prompt{Mode: ir.HarnessPromptModeFlag, Flag: "-p"},

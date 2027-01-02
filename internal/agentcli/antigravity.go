@@ -26,6 +26,10 @@ import (
 func init() {
 	define(CLI{
 		Name: "antigravity",
+		// The CLI reads the key only with the setting modelProvider.
+		KeyEnv: antigravityKeyEnv, KeyAfterLogin: true,
+		// The sign-in of Google Cloud, and the gateway of a company.
+		CredentialEnv: []string{"AGY_ADC_AUTH", "AGY_LLM_GATEWAY_URL"},
 		Harness: Invocation{
 			Binary:   "agy",
 			Prompt:   Prompt{Mode: ir.HarnessPromptModeStdin, max: antigravityMaxPrompt},
@@ -105,9 +109,6 @@ func init() {
 			Permission:  Refusal{"dangerouslyskippermissions", "mode", "sandbox", "settings"},
 			Release:     &antigravityRelease,
 			NotSignedIn: "authentication required. Run 'agy login'",
-			KeyEnv:      antigravityKeyEnv,
-			// The sign-in of Google Cloud, and the gateway of a company.
-			CredentialEnv: []string{"AGY_ADC_AUTH", "AGY_LLM_GATEWAY_URL"},
 			SignIn: &SignIn{
 				Files:        []string{antigravityHomeDir + "/" + antigravitySignInFile},
 				Home:         "HOME",

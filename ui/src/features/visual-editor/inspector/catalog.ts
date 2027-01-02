@@ -46,7 +46,8 @@ function builtinNames(schema: JSONSchema): string[] {
  * Builds the action catalog: the core `run` entry, one entry for each
  * builtin action of the schema (sorted by name), then the custom actions
  * (sorted by name). A custom action with a builtin name is left out. With
- * `dagHasLLM`, the builtin templates inherit the DAG-level `llm` block.
+ * `dagHasLLM`, the builtin templates inherit the DAG-level `llm` block, and
+ * with `defaultAgent`, those of the agent steps run the default agent.
  * `sandboxes` gives, by action, the key `sandbox` of the template.
  */
 export function buildActionCatalog(
@@ -54,10 +55,11 @@ export function buildActionCatalog(
   customActions: EditorCustomActionHint[],
   options: {
     dagHasLLM?: boolean;
+    defaultAgent?: string;
     sandboxes?: Record<string, NewStepSandbox>;
   } = {}
 ): ActionCatalogEntry[] {
-  const { dagHasLLM = false } = options;
+  const { dagHasLLM = false, defaultAgent } = options;
   // A Map reads only the keys of the answer, none of Object.prototype.
   const sandboxOf = new Map(Object.entries(options.sandboxes ?? {}));
   const entries: ActionCatalogEntry[] = [RUN_ENTRY];
@@ -71,7 +73,7 @@ export function buildActionCatalog(
       title: actionTitle(name),
       description: actionDescription(withSchema?.description),
       source: 'builtin',
-      template: actionTemplate(name, withSchema, { dagHasLLM }),
+      template: actionTemplate(name, withSchema, { dagHasLLM, defaultAgent }),
     });
     taken.add(name);
   }

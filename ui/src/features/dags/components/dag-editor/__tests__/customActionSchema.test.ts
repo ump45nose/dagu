@@ -756,6 +756,33 @@ harnesses:
     expect(result.harnesses).toEqual(['alpha', 'team-agent']);
   });
 
+  // An entry of the document replaces the inherited one of its name.
+  it('lists the registered agents first, with those of the base config', () => {
+    const result = extractLocalCustomDefinitionHints(
+      `
+harnesses:
+  alpha: { binary: alpha }
+  codex-home: { cli: codex }
+  claude-work: null
+  claude-api: { binary: claude }
+`,
+      {
+        agents: [
+          { name: 'claude-api', cli: 'claude' },
+          { name: 'claude-work', cli: 'claude' },
+          { name: 'codex-work', cli: 'codex' },
+        ],
+      }
+    );
+
+    expect(result.harnesses).toEqual([
+      'codex-home',
+      'codex-work',
+      'alpha',
+      'claude-api',
+    ]);
+  });
+
   it('extracts the definitions of the first document of a file', () => {
     const result = extractLocalCustomDefinitionHints(`
 harnesses:
@@ -775,7 +802,7 @@ steps:
 
   // The editors get a dereferenced schema: each provider field holds its
   // own copy of the provider definition.
-  it('suggests local harnesses after the builtin providers', () => {
+  it('suggests the agents of harnesses before the builtin providers', () => {
     const schema = buildAugmentedDAGSchema(
       dereferenceSchema({
         properties: {
@@ -786,6 +813,9 @@ steps:
                 with: {
                   properties: {
                     provider: { $ref: '#/definitions/harnessProvider' },
+                    agent: {
+                      $ref: '#/definitions/agentRunActionConfig/properties/provider',
+                    },
                   },
                 },
               },
@@ -799,6 +829,16 @@ steps:
               { type: 'string' },
             ],
           },
+          agentRunActionConfig: {
+            properties: {
+              provider: {
+                anyOf: [
+                  { type: 'string', enum: ['claude', 'codex'] },
+                  { type: 'string', pattern: '\\S' },
+                ],
+              },
+            },
+          },
         },
       }),
       [],
@@ -806,16 +846,24 @@ steps:
       ['codex', 'team-agent']
     );
 
+    const names = {
+      type: 'string',
+      enum: ['team-agent'],
+      description: 'Agent declared in harnesses.',
+    };
     expect(
       getSchemaAtPath(schema, ['steps', '0', 'with', 'provider'])?.anyOf
     ).toEqual([
+      names,
       { type: 'string', enum: ['claude', 'codex'] },
-      {
-        type: 'string',
-        enum: ['team-agent'],
-        description: 'Custom harness declared in harnesses.',
-      },
       { type: 'string' },
+    ]);
+    expect(
+      getSchemaAtPath(schema, ['steps', '0', 'with', 'agent'])?.anyOf
+    ).toEqual([
+      names,
+      { type: 'string', enum: ['claude', 'codex'] },
+      { type: 'string', pattern: '\\S' },
     ]);
   });
 

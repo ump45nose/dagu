@@ -6,7 +6,11 @@ package spec
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
+
+	"github.com/dagucloud/dagu/v3/internal/ir"
 )
 
 // LegacyDefinitionEditorHint is editor-only metadata for a deprecated step_types entry.
@@ -28,6 +32,26 @@ type CustomActionEditorHint struct {
 	OutputSchema map[string]any
 }
 
+// HarnessEditorHint is editor-only metadata for the agents of a base config.
+type HarnessEditorHint struct {
+	// Provider, Connection, and Model are those of the block harness, which
+	// names the default agent, or "".
+	Provider   string
+	Connection string
+	Model      string
+	// Agents are the registered agents, sorted by name.
+	Agents []AgentEditorHint
+}
+
+// AgentEditorHint is editor-only metadata for a registered agent, an entry of
+// harnesses with cli.
+type AgentEditorHint struct {
+	Name       string
+	CLI        string
+	Connection string
+	Model      string
+}
+
 // InheritedLegacyDefinitionEditorHints returns editor hints for deprecated step_types
 // declared in base config. The returned schemas are fully resolved JSON Schema
 // objects safe to embed into editor-generated DAG schemas.
@@ -36,14 +60,9 @@ func InheritedLegacyDefinitionEditorHints(baseConfig []byte) ([]LegacyDefinition
 		return nil, nil
 	}
 
-	raw, err := unmarshalData(baseConfig)
+	baseDef, err := decodeBaseConfig(baseConfig)
 	if err != nil {
-		return nil, fmt.Errorf("unmarshal base config: %w", err)
-	}
-
-	baseDef, err := decode(raw)
-	if err != nil {
-		return nil, fmt.Errorf("decode base config: %w", err)
+		return nil, err
 	}
 
 	registry, err := buildCustomStepTypeRegistry(stepTypesOf(baseDef), nil)
@@ -84,14 +103,9 @@ func InheritedCustomActionEditorHints(baseConfig []byte) ([]CustomActionEditorHi
 		return nil, nil
 	}
 
-	raw, err := unmarshalData(baseConfig)
+	baseDef, err := decodeBaseConfig(baseConfig)
 	if err != nil {
-		return nil, fmt.Errorf("unmarshal base config: %w", err)
-	}
-
-	baseDef, err := decode(raw)
-	if err != nil {
-		return nil, fmt.Errorf("decode base config: %w", err)
+		return nil, err
 	}
 
 	registry, err := buildCustomStepActionRegistry(stepTypesOf(baseDef), nil, actionsOf(baseDef), nil)
@@ -122,6 +136,64 @@ func InheritedCustomActionEditorHints(baseConfig []byte) ([]CustomActionEditorHi
 	}
 
 	return hints, nil
+}
+
+// InheritedHarnessEditorHint returns the editor hint of the agents declared in
+// base config, or nil when it declares neither a default nor a registered one.
+func InheritedHarnessEditorHint(baseConfig []byte) (*HarnessEditorHint, error) {
+	if len(baseConfig) == 0 {
+		return nil, nil
+	}
+
+	baseDef, defs, err := decodeBaseHarnesses(baseConfig)
+	if err != nil {
+		return nil, err
+	}
+	hint := &HarnessEditorHint{Provider: harnessProviderName(baseDef.Harness)}
+	hint.Connection, _ = baseDef.Harness[ir.HarnessConnectionKey].(string)
+	hint.Model, _ = baseDef.Harness["model"].(string)
+	for _, name := range slices.Sorted(maps.Keys(defs)) {
+		if def := defs[name]; def != nil && def.Agent != nil {
+			hint.Agents = append(hint.Agents, AgentEditorHint{
+				Name: name, CLI: def.Agent.CLI, Connection: def.Agent.Connection, Model: def.Agent.Model,
+			})
+		}
+	}
+	if hint.Provider == "" && len(hint.Agents) == 0 {
+		return nil, nil
+	}
+	return hint, nil
+}
+
+// BaseHarnesses returns the entries of harnesses in the YAML of a base config.
+func BaseHarnesses(baseConfig []byte) (ir.HarnessDefinitions, error) {
+	_, defs, err := decodeBaseHarnesses(baseConfig)
+	return defs, err
+}
+
+func decodeBaseHarnesses(baseConfig []byte) (*dag, ir.HarnessDefinitions, error) {
+	baseDef, err := decodeBaseConfig(baseConfig)
+	if err != nil {
+		return nil, nil, err
+	}
+	defs, err := parseHarnessDefinitions(baseDef.Harnesses)
+	if err != nil {
+		return nil, nil, fmt.Errorf("parse harnesses: %w", err)
+	}
+	return baseDef, defs, nil
+}
+
+// decodeBaseConfig decodes the YAML of a base config.
+func decodeBaseConfig(baseConfig []byte) (*dag, error) {
+	raw, err := unmarshalData(baseConfig)
+	if err != nil {
+		return nil, fmt.Errorf("unmarshal base config: %w", err)
+	}
+	baseDef, err := decode(raw)
+	if err != nil {
+		return nil, fmt.Errorf("decode base config: %w", err)
+	}
+	return baseDef, nil
 }
 
 func editorHintForLegacyDefinition(entry *customStepType) (LegacyDefinitionEditorHint, bool, error) {

@@ -63,6 +63,13 @@ func checkModelConnections(ctx context.Context, step ir.Step, dag *ir.DAG) ([]ag
 	}
 	attempts := ir.HarnessAttempts(step.ExecutorConfig.Config)
 	for _, use := range uses {
+		// The load declares the connection of an agent that a step names, and
+		// a run gets no other.
+		name, _ := attempts[use.Attempt]["provider"].(string)
+		if agentcli.Resolve(name, defs).Registered != nil && !slices.ContainsFunc(dag.Connections, func(ref ir.ConnectionRef) bool { return ref.Name == use.Name }) {
+			return nil, fmt.Errorf("step %q: the agent %q runs on the connection %q, so the step has to name the agent itself, not by a reference",
+				step.Name, name, use.Name)
+		}
 		if keys := use.ConflictingOptions(attempts[use.Attempt]); len(keys) > 0 {
 			return nil, fmt.Errorf("step %q: %w", step.Name, use.OptionConflict(keys[0]))
 		}

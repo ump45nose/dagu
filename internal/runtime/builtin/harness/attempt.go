@@ -6,6 +6,7 @@ package harness
 import (
 	"context"
 	"io"
+	"slices"
 
 	"github.com/dagucloud/dagu/v3/internal/agentcli"
 	"github.com/dagucloud/dagu/v3/internal/aigateway"
@@ -22,9 +23,12 @@ type cliAttempt struct {
 	files *attemptFiles
 	// conn is the relay of an attempt on a model connection, or nil.
 	conn *modelConnection
-	// key is the key that Dagu keeps for the agent of an attempt without a
-	// model connection, or nil.
-	key *attemptKey
+	// stepEnv holds the variables that the workflow sets for the CLI of an
+	// attempt without a model connection.
+	stepEnv []string
+	// key is the key that Dagu keeps for the agent of such an attempt, or ""
+	// when it keeps none or the step gives a login in stepEnv.
+	key string
 	// usage reads the usage of the models of an attempt on the CLI's own
 	// sign-in, or is nil.
 	usage *usageReceiver
@@ -42,12 +46,13 @@ type cliAttempt struct {
 func (e *harnessExecutor) startAttempt(ctx context.Context, cfg providerConfig, turns *aigateway.TurnLimit) (*cliAttempt, error) {
 	at := &cliAttempt{cfg: cfg, files: newAttemptFiles(cfg), stepLog: &lockedWriter{w: e.stderrWriter()}}
 	if cfg.connection == "" {
-		key, err := e.agentKey(ctx, cfg)
-		if err != nil {
+		at.stepEnv = stepEnv(ctx)
+		var err error
+		if at.key, err = e.agentKey(ctx, cfg, at.stepEnv); err != nil {
 			at.files.close(at.stepLog)
-			return nil, err
+			return nil, at.withoutLogin(err)
 		}
-		at.key = key
+		at.cfg.args = slices.Concat(at.loginArgs(), cfg.args)
 		return at, nil
 	}
 	conn, err := e.startModelConnection(ctx, cfg, turns, at.files, at.stepLog)
@@ -62,10 +67,9 @@ func (e *harnessExecutor) startAttempt(ctx context.Context, cfg providerConfig, 
 	return at, nil
 }
 
-// environ returns env, the variables of the step, with the key of the agent
-// and the variables by which the CLI finds what Dagu serves the attempt.
+// environ returns env, the variables of the step, with those by which the
+// CLI finds what Dagu serves the attempt.
 func (at *cliAttempt) environ(env []string) []string {
-	env = at.key.environ(env)
 	if at.conn != nil {
 		env = at.conn.environ(env)
 	}

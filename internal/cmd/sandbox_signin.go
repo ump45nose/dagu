@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
+	"github.com/dagucloud/dagu/v3/internal/agentcli"
 	"github.com/dagucloud/dagu/v3/internal/namespace"
 	"github.com/dagucloud/dagu/v3/internal/persis/file/namespaceregistry"
 	"github.com/dagucloud/dagu/v3/internal/runtime/sandboxstep"
@@ -23,12 +24,16 @@ import (
 
 func sandboxSignInCommand() *cobra.Command {
 	return NewCommand(&cobra.Command{
-		Use:   "sign-in [<cli>]",
+		Use:   "sign-in [<agent>]",
 		Short: "Sign an agent CLI in for the steps of a namespace on this host",
 		Long: `Sign the agent CLI in for the agent steps of the namespace that run it in a
 sandbox on this host without a model connection or a credential of their own.
-Without a CLI, list the CLIs that a person can sign in, and whether each is
+Without an agent, list the CLIs that a person can sign in, and whether each is
 signed in.
+
+An agent is a CLI, such as codex, or a name that an entry of harnesses gives to
+another login of it, such as codex-work. Each has a sign-in of its own, and a
+step uses only that of the agent that it names.
 
 It opens a sandbox of its own from the default image, adds the CLI as for a step,
 and runs the sign-in of the CLI that needs no browser on this host: the CLI shows
@@ -46,6 +51,7 @@ it, as can other programs of its sandbox while the command runs. For a team, or
 for steps that run on several workers, use a model connection instead.
 
   dagu sandbox sign-in claude
+  dagu sandbox sign-in codex-work
   dagu sandbox sign-in --namespace shop codex`,
 		Args: cobra.MaximumNArgs(1),
 	}, nil, runSandboxSignIn)
@@ -57,71 +63,66 @@ func runSandboxSignIn(ctx *Context, args []string) error {
 		return err
 	}
 	host := sandboxstep.HostOf(ctx.Config)
-	list, err := storage.SignIns(host, ns)
-	if err != nil {
-		return err
-	}
 	if len(args) == 0 {
+		list, err := storage.SignIns(host, ns)
+		if err != nil {
+			return err
+		}
 		return writeSignIns(ctx, list)
 	}
-	cli := args[0]
-	if err := knownSignIn(list, cli); err != nil {
+	agent := args[0]
+	if err := knownSignIn(agent); err != nil {
 		return err
 	}
 	scope := signInScope(ns)
 	stderr := ctx.Command.ErrOrStderr()
-	sb, err := sandboxstep.OpenSignIn(ctx, host, sandboxstep.SignInRequest{Namespace: ns, CLI: cli, Log: stderr})
+	sb, err := sandboxstep.OpenSignIn(ctx, host, sandboxstep.SignInRequest{Namespace: ns, CLI: agent, Log: stderr})
 	if err != nil {
-		return fmt.Errorf("sign %s in%s: %w", cli, scope, err)
+		return fmt.Errorf("sign %s in%s: %w", agent, scope, err)
 	}
 	err = runShell(func(vars []string) (*guest.Cmd, error) {
 		return sb.Command(ctx, vars)
 	}, os.Stdin, os.Stdout, os.Stderr)
 	// Close keeps the credential that the CLI wrote.
 	if closeErr := sb.Close(); closeErr != nil {
-		return fmt.Errorf("sign %s in%s: %w", cli, scope, errors.Join(err, closeErr))
+		return fmt.Errorf("sign %s in%s: %w", agent, scope, errors.Join(err, closeErr))
 	}
 	switch {
 	case err != nil:
 		return exitStatusOf(ctx, err)
 	case !sb.SignedIn():
-		return fmt.Errorf("%s ended without a sign-in", cli)
+		return fmt.Errorf("%s ended without a sign-in", agent)
 	}
-	_, err = fmt.Fprintf(ctx.Command.OutOrStdout(), "Signed %s in%s.\n", cli, scope)
+	_, err = fmt.Fprintf(ctx.Command.OutOrStdout(), "Signed %s in%s.\n", agent, scope)
 	return err
 }
 
 func sandboxSignOutCommand() *cobra.Command {
 	return NewCommand(&cobra.Command{
-		Use:   "sign-out <cli>",
+		Use:   "sign-out <agent>",
 		Short: "Delete the sign-in of an agent CLI for a namespace on this host",
 		Long: `Delete the credential that the agent CLI keeps for the steps of the namespace on
-this host. A sign-in of the CLI that runs meanwhile keeps nothing, and a step
-that runs the CLI meanwhile can fail.`,
+this host. A sign-in of the agent that runs meanwhile keeps nothing, and a step
+that runs the agent meanwhile can fail.`,
 		Args: cobra.ExactArgs(1),
 	}, nil, func(ctx *Context, args []string) error {
 		ns, err := signInNamespace(ctx)
 		if err != nil {
 			return err
 		}
-		host := sandboxstep.HostOf(ctx.Config)
-		list, err := storage.SignIns(host, ns)
-		if err != nil {
-			return err
-		}
-		cli := args[0]
-		if err := knownSignIn(list, cli); err != nil {
+		agent := args[0]
+		if err := knownSignIn(agent); err != nil {
 			return err
 		}
 		scope := signInScope(ns)
-		err = storage.SignOut(ctx, host, ns, cli)
+		err = storage.SignOut(ctx, sandboxstep.HostOf(ctx.Config), ns, agent)
 		switch {
 		case errors.Is(err, storage.ErrNotFound):
-			return fmt.Errorf("%s has no sign-in%s", cli, scope)
+			return fmt.Errorf("%s has no sign-in%s", agent, scope)
 		case err != nil:
-			return fmt.Errorf("sign %s out%s: %w", cli, scope, err)
+			return fmt.Errorf("sign %s out%s: %w", agent, scope, err)
 		}
-		_, err = fmt.Fprintf(ctx.Command.OutOrStdout(), "Signed %s out%s.\n", cli, scope)
+		_, err = fmt.Fprintf(ctx.Command.OutOrStdout(), "Signed %s out%s.\n", agent, scope)
 		return err
 	})
 }
@@ -153,18 +154,19 @@ func isNamespaceID(id string) bool {
 	return err == nil && parsed.String() == id
 }
 
-// knownSignIn returns an error that names the CLIs of list, and the shell
-// in which a person signs another one in, when cli is none of them.
-func knownSignIn(list []storage.SignIn, cli string) error {
-	if slices.ContainsFunc(list, func(in storage.SignIn) bool { return in.CLI == cli }) {
+// knownSignIn returns an error that names the CLIs that Dagu signs in, and
+// the shell in which a person signs another one in, when agent runs none of
+// them.
+func knownSignIn(agent string) error {
+	if _, ok := agentcli.SignInOf(agent); ok {
 		return nil
 	}
-	names := make([]string, len(list))
-	for i, in := range list {
-		names[i] = in.CLI
-	}
-	return fmt.Errorf("%q is no agent CLI that Dagu signs in; these are %s; sign another one in inside a named sandbox with \"dagu sandbox shell NAME -- CLI\"",
-		cli, strings.Join(names, ", "))
+	names := slices.DeleteFunc(agentcli.Names(), func(name string) bool {
+		_, ok := agentcli.SignInOf(name)
+		return !ok
+	})
+	return fmt.Errorf("%q is no agent CLI that Dagu signs in; these are %s, and a name that an entry of harnesses gives one, such as %s-work; sign another one in inside a named sandbox with \"dagu sandbox shell NAME -- CLI\"",
+		agent, strings.Join(names, ", "), names[0])
 }
 
 // signInScope names ns, the namespace of a sign-in, at the end of a

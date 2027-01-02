@@ -428,8 +428,8 @@ dagu sandbox ls [--json]
 dagu sandbox shell <name> [--image <image>] [-- <command>...]
 dagu sandbox stop <name>
 dagu sandbox rm <name>
-dagu sandbox sign-in [<cli>]
-dagu sandbox sign-out <cli>
+dagu sandbox sign-in [<agent>]
+dagu sandbox sign-out <agent>
 dagu sandbox cache ls [--json]
 dagu sandbox cache rm <id>... | --unused
 ```
@@ -438,8 +438,8 @@ dagu sandbox cache rm <id>... | --unused
 - `ls` — The named sandboxes, with state, image, size, and last use. `--json` adds the image digest, whether a person opened a shell in each, and the steps that use it now
 - `shell` — Runs the shell of root, or the command, in the sandbox, and exits with its exit code. Without a sandbox of the name, it makes one from `--image` or the default image. `dagu sandbox shell dev -- copilot` signs in a CLI that `sign-in` does not, for the steps that use `dev`
 - `stop`, `rm` — Stop a sandbox and keep its files, or delete it with its files and sign-ins. Each fails, and changes nothing, while a step or a shell uses the sandbox or waits for it
-- `sign-in` — Signs Claude Code or Codex in for the agent steps of the namespace that run it in a sandbox on this host without a model connection or a credential of their own. It runs the CLI in a sandbox of its own, which it deletes after: open the link that the CLI shows in any browser. Dagu keeps the credential alone, and every agent that uses it can read it and use it. Without a CLI, lists the CLIs and whether each is signed in
-- `sign-out` — Deletes the credential of the CLI for the namespace on this host
+- `sign-in` — Signs Claude Code (`claude`) or Codex (`codex`), or a registered agent of one such as `codex-work` (see `references/harnesses.md`), in for the agent steps of the namespace that run it in a sandbox on this host without a model connection or a credential of their own. It runs the CLI in a sandbox of its own, which it deletes after: open the link that the CLI shows in any browser. Dagu keeps the credential alone, and every agent that uses it can read it and use it. Without an agent, lists the CLIs and whether each is signed in, and the registered agents that are
+- `sign-out` — Deletes the credential of the agent for the namespace on this host
 - `cache ls` — The images and agent CLIs that this host keeps for the sandboxes of all namespaces, with the start of the ID, names (`node:26`, `claude 2.1.0`), size, last use, and the sandboxes that need each image. `--json` prints `id`, `kind` (`image` or `cli`), `names`, `size`, `lastUsed`, and `neededBy` (`namespace`, and `name` for a named sandbox)
 - `cache rm` — Deletes each item by its ID or a start of it that no other ID has, or with `--unused` each that nothing needs, and prints the space freed. It never deletes an image that a sandbox needs, also a stopped one, nor an agent CLI that a step or a shell uses. It deletes what it can, prints why for each other ID, and then exits 1. `--unused` also removes what downloads and deletions that were stopped left on the disk. Dagu downloads a deleted item again when a sandbox needs it, and a tag can then give a newer image. Neither `cache` command takes `--namespace`
 
@@ -613,9 +613,9 @@ dagu agent set-key <name> [--key-stdin] [--namespace <name>]
 dagu agent remove-key <name> [--yes/-y] [--namespace <name>]
 ```
 
-- `list` — The agents that take a key: name, CLI, the variable in which the CLI gets the key, and when the key was set, or `none`
-- `set-key` — Sets or replaces the key of an agent. The key comes from the first line of stdin with `--key-stdin`, or is asked for without echo on a terminal; no flag takes it as a value. No vendor is asked, so a wrong key fails the next step of the agent. Needs manager in the namespace
-- `remove-key` — Removes the key after a yes, or with `--yes`, which it needs without a terminal. The steps of the agent then run on the login that the CLI has. The key stays valid at its vendor until it is revoked there
+- `list` — The agents that take a key, among them the registered agents in the base config of the namespace: name, CLI, the variable in which the CLI gets the key, and when the key was set, or `none`
+- `set-key` — Sets or replaces the key of an agent: a CLI that takes one, or an entry of `harnesses` for it in the base config, such as `copilot-work`. The key comes from the first line of stdin with `--key-stdin`, or is asked for without echo on a terminal; no flag takes it as a value. No vendor is asked, so a wrong key fails the next step of the agent. Needs manager in the namespace
+- `remove-key` — Removes the key after a yes, or with `--yes`, which it needs without a terminal. The steps of the agent then run on the next login that they have, or fail without one. The key stays valid at its vendor until it is revoked there
 
 ### dagu identity
 

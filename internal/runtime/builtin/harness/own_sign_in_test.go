@@ -202,7 +202,7 @@ func TestAgentRunOwnSignInFailure(t *testing.T) {
 	}{
 		"claude signed out": {
 			provider: "claude", stream: `{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}`,
-			kind: ir.AgentKindAuthRequired, exitCode: 77, want: "run `claude auth login` as the user that runs Dagu, or set connection",
+			kind: ir.AgentKindAuthRequired, exitCode: 77, want: "run `claude auth login` with CLAUDE_CONFIG_DIR=/home/user/.claude as the user that runs Dagu, or set connection",
 		},
 		"claude usage limit": {
 			provider: "claude", stream: `{"type":"assistant","error":"rate_limit","message":{"content":[]}}` + "\n" + `{"type":"result","subtype":"success","is_error":true}`,
@@ -210,7 +210,7 @@ func TestAgentRunOwnSignInFailure(t *testing.T) {
 		},
 		"codex sign-in rejected": {
 			provider: "codex", stream: `{"type":"turn.failed","error":{"message":"Your access token could not be refreshed. Please log out and sign in again."}}`,
-			kind: ir.AgentKindAuthRequired, exitCode: 77, want: "run `codex login` as the user that runs Dagu, or set connection",
+			kind: ir.AgentKindAuthRequired, exitCode: 77, want: "run `codex login` with CODEX_HOME=",
 		},
 		"codex usage limit": {
 			provider: "codex", stream: `{"type":"turn.failed","error":{"message":"You’ve hit your usage limit."}}`,
@@ -266,29 +266,31 @@ func TestAgentRunCodexSignedOut(t *testing.T) {
 	t.Parallel()
 	step := agentRunStepOf("codex", ir.AgentRun{Prompt: "Review."})
 	step.ExecutorConfig.Config["model"] = "gpt-5"
-	run, err := setUpStep(t, "codex", step, nil, runtime.WithEnvVars("CODEX_HOME="+t.TempDir()))
+	home := t.TempDir()
+	run, err := setUpStep(t, "codex", step, nil, runtime.WithEnvVars("CODEX_HOME="+home))
 	require.NoError(t, err)
 	err = run.exec.Run(run.ctx)
 	agentErr, ok := executor.AsAgentError(err)
 	require.True(t, ok, "%v", err)
 	assert.Equal(t, ir.AgentKindAuthRequired, agentErr.Kind)
-	assert.ErrorContains(t, err, "run `codex login` as the user that runs Dagu, or set connection")
+	assert.ErrorContains(t, err, "run `codex login` with CODEX_HOME="+home+" as the user that runs Dagu, or set connection")
 	assert.NoFileExists(t, filepath.Join(run.out, "args"), "the CLI did not start")
 }
 
 // After a codex that cannot use its sign-in, the next entry of fallback runs on
-// its own connection. Only a missing sign-in has the kind auth_required, which
-// no retry_policy retries.
+// its own connection, and the log of the step tells what was wrong. Only a
+// missing sign-in has the kind auth_required, which no retry_policy retries.
 func TestAgentRunOwnSignInFallback(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
 	for name, tc := range map[string]struct {
-		home string
-		kind ir.AgentFailureKind
+		home   string
+		kind   ir.AgentFailureKind
+		reason string
 	}{
-		"no sign-in":        {home: t.TempDir(), kind: ir.AgentKindAuthRequired},
-		"unreadable folder": {home: file, kind: ir.AgentKindError},
+		"no sign-in":        {home: t.TempDir(), kind: ir.AgentKindAuthRequired, reason: "run `codex login`"},
+		"unreadable folder": {home: file, kind: ir.AgentKindError, reason: "not a directory"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -305,8 +307,10 @@ func TestAgentRunOwnSignInFallback(t *testing.T) {
 {"type":"turn.completed"}`, "0")
 			require.NoError(t, <-done)
 			assert.Equal(t, "Looks good.\n", run.stdout.String())
-			assert.Contains(t, run.stderr.String(), "agent: attempt ended "+string(tc.kind)+
-				"\nagent: attempt 1/2 with codex failed; trying fallback 2/2 with codex\n")
+			reason, rest, _ := strings.Cut(run.stderr.String(), "\n")
+			assert.Contains(t, reason, tc.reason)
+			assert.Equal(t, "agent: attempt ended "+string(tc.kind)+
+				"\nagent: attempt 1/2 with codex failed; trying fallback 2/2 with codex\n", rest)
 		})
 	}
 }

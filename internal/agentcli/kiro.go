@@ -8,7 +8,8 @@ import "github.com/dagucloud/dagu/v3/internal/ir"
 // The provider kiro runs the Kiro CLI, kiro-cli.
 func init() {
 	define(CLI{
-		Name: "kiro",
+		Name:   "kiro",
+		KeyEnv: "KIRO_API_KEY", KeyAfterLogin: true,
 		Harness: Invocation{
 			Binary: "kiro-cli", PrefixArgs: []string{"chat", "--no-interactive"},
 			Prompt: Prompt{Mode: ir.HarnessPromptModeArg},

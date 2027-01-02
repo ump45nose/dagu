@@ -6,9 +6,13 @@ import type { CliProvider } from '@/lib/cliProviders';
 import type { ModelDefaults, StepView } from '../contracts';
 import { aiActionOf } from '../inspector/sections/ai/sections';
 import {
+  inheritedModelOf,
+  inheritedOf,
   MODEL_PROPERTY,
   PROVIDER_PROPERTY,
+  stepAgent,
   stepCli,
+  type ModelAction,
 } from '../inspector/widgets/modelStep';
 import {
   loadedStepValue,
@@ -84,29 +88,27 @@ function chatLlm(values: Values, dag: Values | undefined): Values {
 
 /**
  * The model of an agent step (Spec 093 Keys). A step with no `connection`
- * key takes the DAG's `llm.connection` when cli, the built-in CLI that it
- * runs, has an adapter, and a step with no `model` key on that connection
- * takes `llm.model`.
+ * key takes the inherited one (`inheritedOf`) when cli, the built-in CLI
+ * that it runs, has an adapter, and a step with no `model` key the inherited
+ * model (`inheritedModelOf`).
  */
 function agentModel(
+  action: ModelAction,
   values: Values,
   defaults: ModelDefaults | undefined,
   cli: CliProvider | undefined
 ): StepModelFacts {
-  const provider = text(values[PROVIDER_PROPERTY]);
-  const dag = defaults?.llm?.connection ?? '';
+  const inherited = inheritedOf(action, values, defaults);
   const adapter = (cli?.protocols.length ?? 0) > 0;
   const connection =
     values[CONNECTION_PROPERTY] === undefined && adapter
-      ? dag
+      ? inherited.connection
       : text(values[CONNECTION_PROPERTY]);
   const model =
-    values[MODEL_PROPERTY] === undefined &&
-    connection !== '' &&
-    connection === dag
-      ? (defaults?.llm?.model ?? '')
-      : text(values[MODEL_PROPERTY]);
-  return { name: model, via: connection || provider, more: 0 };
+    text(values[MODEL_PROPERTY]) ||
+    inheritedModelOf(values, inherited, connection);
+  const agent = stepAgent(values[PROVIDER_PROPERTY], defaults);
+  return { name: model, via: connection || agent, more: 0 };
 }
 
 /**
@@ -145,7 +147,7 @@ export function readAiFacts(
     model:
       action === 'chat.completion'
         ? modelOf(llm)
-        : agentModel(values, defaults, cli),
+        : agentModel(action, values, defaults, cli),
     tools: own(toolEntries(action, llm, shared, cli)),
     skills: own(skillEntries(llm, shared)),
     inherited,

@@ -961,7 +961,15 @@ func (a *API) buildDAGEditorHints(ctx context.Context, dag *ir.DAG, fileName str
 		)
 		return nil
 	}
-	if len(legacyDefinitionHints) == 0 && len(actionHints) == 0 {
+	harnessHint, err := spec.InheritedHarnessEditorHint(baseConfigData)
+	if err != nil {
+		logger.Warn(ctx, "Failed to build inherited agent editor hints",
+			slog.String("dagFile", fileName),
+			tag.Error(err),
+		)
+		return nil
+	}
+	if len(legacyDefinitionHints) == 0 && len(actionHints) == 0 && harnessHint == nil {
 		return nil
 	}
 
@@ -1002,7 +1010,23 @@ func (a *API) buildDAGEditorHints(ctx context.Context, dag *ir.DAG, fileName str
 
 	return &api.DAGEditorHints{
 		InheritedCustomActions:     &editorActionHints,
+		InheritedHarness:           toInheritedHarnessHint(harnessHint),
 		InheritedLegacyDefinitions: editorLegacyDefinitionHints,
+	}
+}
+
+func toInheritedHarnessHint(hint *spec.HarnessEditorHint) *api.InheritedHarnessHint {
+	if hint == nil {
+		return nil
+	}
+	agents := make([]api.InheritedAgentHint, 0, len(hint.Agents))
+	for _, agent := range hint.Agents {
+		agents = append(agents, api.InheritedAgentHint{
+			Name: agent.Name, Cli: agent.CLI, Connection: ptrOf(agent.Connection), Model: ptrOf(agent.Model),
+		})
+	}
+	return &api.InheritedHarnessHint{
+		Provider: ptrOf(hint.Provider), Connection: ptrOf(hint.Connection), Model: ptrOf(hint.Model), Agents: agents,
 	}
 }
 

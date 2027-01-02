@@ -4,6 +4,7 @@
 package ir
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -81,8 +82,17 @@ const (
 // Options the resolved provider cannot accept are dropped at run time.
 const HarnessInheritedOptionsKey = "harness_inherited_options"
 
-// HarnessDefinition describes how to invoke a CLI or connect to an ACP agent.
+// HarnessInheritedFromKey is the executor metadata key, beside
+// HarnessInheritedOptionsKey, of the provider of the DAG-level harness block,
+// the agent that its options were written for.
+const HarnessInheritedFromKey = "harness_inherited_from"
+
+// HarnessDefinition describes how to invoke a CLI or connect to an ACP agent,
+// or registers an agent.
 type HarnessDefinition struct {
+	// Agent is the registered agent of the definition, which then sets
+	// nothing else, or nil.
+	Agent             *RegisteredAgent      `json:"agent,omitempty"`
 	Protocol          HarnessProtocol       `json:"protocol,omitempty"`
 	Transport         HarnessTransport      `json:"transport,omitempty"`
 	URL               string                `json:"url,omitempty"`
@@ -97,6 +107,21 @@ type HarnessDefinition struct {
 	PromptPosition    HarnessPromptPosition `json:"promptPosition,omitempty"`
 	FlagStyle         HarnessFlagStyle      `json:"flagStyle,omitempty"`
 	OptionFlags       map[string]string     `json:"optionFlags,omitempty"`
+}
+
+// RegisteredAgent is an entry of harnesses with cli: a name for a built-in
+// CLI and one login of it (Spec 067 "Registered agents").
+type RegisteredAgent struct {
+	// CLI is the name of the built-in CLI.
+	CLI string `json:"cli"`
+	// Connection is the model connection that is the login, or "".
+	Connection string `json:"connection,omitempty"`
+	// ConfigDir is the folder of the login on the host that runs the step,
+	// or "".
+	ConfigDir string `json:"configDir,omitempty"`
+	// Model and Effort apply to an attempt that sets none.
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
 }
 
 // IsRemote reports whether the definition connects to an ACP agent over the network.
@@ -153,6 +178,26 @@ func (d *HarnessDefinition) ValidateConnection() error {
 // HarnessDefinitions contains named reusable harness definitions.
 // Nil values are used internally during base-config merge to delete inherited entries.
 type HarnessDefinitions map[string]*HarnessDefinition
+
+// registered returns the definitions of registered agents.
+func (d HarnessDefinitions) registered() HarnessDefinitions {
+	agents := make(HarnessDefinitions)
+	for name, def := range d {
+		if def != nil && def.Agent != nil {
+			agents[name] = def
+		}
+	}
+	return agents
+}
+
+// IsZero reports whether the JSON form would hold no definition.
+func (d HarnessDefinitions) IsZero() bool { return len(d.registered()) == 0 }
+
+// MarshalJSON keeps the registered agents alone, which hold no secret. Others
+// can hold one, and are read from the YAML of the DAG when needed.
+func (d HarnessDefinitions) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]*HarnessDefinition(d.registered()))
+}
 
 // HarnessConnectionKey is the key of a harness attempt that names a model
 // connection. A provider with an adapter reserves it; a custom harness
@@ -376,6 +421,10 @@ func CloneHarnessDefinition(def *HarnessDefinition) *HarnessDefinition {
 	cloned.PrefixArgs = append([]string(nil), def.PrefixArgs...)
 	cloned.OptionFlags = maps.Clone(def.OptionFlags)
 	cloned.Headers = maps.Clone(def.Headers)
+	if def.Agent != nil {
+		agent := *def.Agent
+		cloned.Agent = &agent
+	}
 	return &cloned
 }
 

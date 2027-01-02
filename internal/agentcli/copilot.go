@@ -20,7 +20,21 @@ import (
 // The provider copilot runs the GitHub Copilot CLI.
 func init() {
 	define(CLI{
-		Name:       "copilot",
+		Name:   "copilot",
+		KeyEnv: "COPILOT_GITHUB_TOKEN",
+		// Each sends the requests to another provider, whatever the key is.
+		// GH_TOKEN and GITHUB_TOKEN, which copilot takes after its key, are
+		// not here, since a step often sets them for its tools.
+		CredentialEnv:     []string{"COPILOT_PROVIDER_BASE_URL", "COPILOT_PROVIDERS_CONFIG"},
+		CredentialPartEnv: []string{"COPILOT_PROVIDER_API_KEY", "COPILOT_PROVIDER_BEARER_TOKEN"},
+		// copilot goes on with its stored login, or that of gh, when GitHub
+		// refuses the key. The Copilot SDK passes these options for a token
+		// without the logged-in user, and copilot --help hides them:
+		// https://github.com/github/copilot-sdk/blob/main/nodejs/src/client.ts
+		AgentKey: &AgentKey{
+			Args:  []string{"--auth-token-env", "COPILOT_GITHUB_TOKEN", "--no-auto-login"},
+			Check: checkCopilotKey,
+		},
 		Harness:    Invocation{Binary: "copilot", Prompt: Prompt{Mode: ir.HarnessPromptModeFlag, Flag: "-p"}},
 		SkillAgent: &SkillAgent{ID: "github-copilot"},
 		Model: &ModelAdapter{
@@ -59,22 +73,12 @@ func init() {
 			Release:    &copilotRelease,
 
 			NotSignedIn: "No authentication information found.",
-			KeyEnv:      "COPILOT_GITHUB_TOKEN",
-		},
-		// https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli:
-		// the variable takes precedence over the other tokens, which
-		// override a stored login.
-		AgentKey: &AgentKey{
-			Env:         "COPILOT_GITHUB_TOKEN",
-			TokenEnv:    []string{"GH_TOKEN", "GITHUB_TOKEN"},
-			ProviderEnv: []string{"COPILOT_PROVIDER_BASE_URL", "COPILOT_PROVIDERS_CONFIG"},
-			Check:       checkCopilotKey,
 		},
 	})
 }
 
 // checkCopilotKey refuses a classic personal access token of GitHub, which
-// copilot ignores: it runs on its stored login then.
+// copilot does not take.
 func checkCopilotKey(key string) error {
 	if strings.HasPrefix(key, "ghp_") {
 		return errors.New(`copilot ignores a classic personal access token (ghp_); create a fine-grained one with the account permission "Copilot Requests"`)

@@ -37,9 +37,11 @@ const (
 // SignIn is what a command of an agent CLI gets of the sign-in that Dagu
 // keeps for the CLI in a namespace on this host (Spec 117, "Agents"): the
 // folder of the sign-in, and the variable that names it or the links to
-// the files of the credential in it. A command that gets none has neither.
+// the files of the credential in it. A registered agent with a name of its
+// own also gets a folder of its own for the other files of its CLI. A command
+// that gets no sign-in has none of these.
 type SignIn struct {
-	// Own names the variable of agentcli.Sandbox.CredentialVars by which
+	// Own names the variable of agentcli.Provider.SandboxVars by which
 	// the step gives the CLI a credential of its own, which takes the place
 	// of a sign-in that Dagu keeps, or is "".
 	Own    string
@@ -51,36 +53,44 @@ type SignIn struct {
 // Given reports whether the command gets the sign-in.
 func (in SignIn) Given() bool { return len(in.Shares) > 0 }
 
-// SignIn returns what a command of the agent CLI cli of the step gets of
-// the sign-in that Dagu keeps for the CLI in the namespace of the step. A
-// command gets it only while the namespace has it, and not when its step
-// gives the CLI a credential of its own; nor does one of a CLI that Dagu
-// signs in for no step. The caller asks only for a command without a model
-// connection.
-func (s *Sandbox) SignIn(cli *agentcli.CLI) (SignIn, error) {
-	if cli == nil || cli.Sandbox == nil || cli.Sandbox.SignIn == nil {
+// SignIn returns what a command of the CLI of agent, an agent of the step,
+// gets of the sign-in that Dagu keeps under the name of the agent in the
+// namespace of the step. A command gets it only while the namespace has it,
+// and not when its step gives the CLI a credential of its own; nor does one
+// of a CLI that Dagu signs in for no step. The caller asks only for a command
+// without a model connection.
+func (s *Sandbox) SignIn(agent agentcli.Provider) (SignIn, error) {
+	if agent.CLI == nil || agent.CLI.Sandbox == nil || agent.CLI.Sandbox.SignIn == nil {
 		return SignIn{}, nil
 	}
-	for _, name := range cli.Sandbox.CredentialVars() {
+	for _, name := range agent.SandboxVars() {
 		if s.stepEnv[name] != "" {
 			return SignIn{Own: name}, nil
 		}
 	}
-	in, err := s.signIn(cli)
+	in, err := s.signIn(agent)
 	return in, onWorker(s.run, err)
 }
 
 // signIn is SignIn for a step that gives the CLI no credential of its own.
-func (s *Sandbox) signIn(cli *agentcli.CLI) (SignIn, error) {
-	signedIn, err := storage.SignedIn(s.host, s.namespace, cli.Name)
+func (s *Sandbox) signIn(agent agentcli.Provider) (SignIn, error) {
+	signedIn, err := storage.SignedIn(s.host, s.namespace, agent.Name)
 	if err != nil || !signedIn {
 		return SignIn{}, err
 	}
-	dir, err := storage.SignInDir(s.host, s.namespace, cli.Name)
+	dir, err := storage.SignInDir(s.host, s.namespace, agent.Name)
 	if err != nil {
 		return SignIn{}, err
 	}
-	return reach(cli.Sandbox.SignIn, dir, s.env)
+	var folder []string
+	if name := agent.CLI.ConfigDirEnv(); agent.Named() && s.stepEnv[name] == "" {
+		// The folder of the CLI in the sandbox can hold the login of another
+		// agent, and a link does not replace a file there.
+		folder = []string{name + "=" + path.Join(valueOf(s.env, "HOME"), "."+agent.Name)}
+	}
+	in, err := reach(agent.CLI.Sandbox.SignIn, dir, slices.Concat(s.env, folder))
+	in.Env = append(in.Env, folder...)
+	return in, err
 }
 
 // reach returns how a command of a CLI that signs in as in, with the
@@ -105,19 +115,26 @@ func reach(in *agentcli.SignIn, dir string, env []string) (SignIn, error) {
 	return out, nil
 }
 
-// NotSignedIn returns how a person gives the agent CLI cli of the step,
-// which runs as binary and said that it has no sign-in and no key, one of
-// them, after its command got in of the sign-in that Dagu keeps, or "" when
-// the step gave it a credential other than a folder. It records the CLI
-// where signing it in for the namespace of the step, on the host of Worker,
-// helps.
-func (s *Sandbox) NotSignedIn(cli *agentcli.CLI, binary string, in SignIn) string {
-	key := cli.Sandbox.KeyEnv
+// NotSignedIn returns how a person gives agent, an agent of the step whose
+// CLI runs as binary and has no sign-in and no key, one of them, after its
+// command got in of the sign-in that Dagu keeps, or "" when the step gave it
+// a credential other than a folder. It records the agent where signing it in
+// for the namespace of the step, on the host of Worker, helps.
+func (s *Sandbox) NotSignedIn(agent agentcli.Provider, binary string, in SignIn) string {
+	cli, name, key := agent.CLI, binary, agent.CLI.KeyEnv
+	if agent.Named() {
+		name = agent.Name
+	}
 	var where string
 	if worker := s.Worker(); worker != "" {
 		where = " on the host of the worker " + worker
 	}
 	if cli.Sandbox.SignIn == nil {
+		if agent.Named() {
+			// It runs on a credential of the step alone, and not on a
+			// sign-in in the sandbox.
+			return ""
+		}
 		if shell := s.shellCommand(binary); shell != "" {
 			return fmt.Sprintf("%s has no sign-in and no key in the sandbox: sign it in with %q%s, or give the step its API key in %s, in env or secrets",
 				binary, shell, where, key)
@@ -125,28 +142,28 @@ func (s *Sandbox) NotSignedIn(cli *agentcli.CLI, binary string, in SignIn) strin
 		return fmt.Sprintf("%s has no sign-in and no key in the sandbox: give the step its API key in %s, in env or secrets, or name the sandbox and sign %s in with \"dagu sandbox shell NAME -- %s\"%s",
 			binary, key, binary, binary, where)
 	}
-	signIn := s.signInCommand(cli.Name)
+	signIn := s.signInCommand(agent.Name)
 	switch {
 	case slices.Contains(cli.Sandbox.SignIn.FolderVars(), in.Own):
 		return fmt.Sprintf("%s has no sign-in in the folder that the step names in %s: sign it in there, or leave %s out of the step to use the sign-in of %q%s",
-			binary, in.Own, in.Own, signIn, where)
+			name, in.Own, in.Own, signIn, where)
 	case in.Own != "":
 		// The step gave the CLI its key, a token, or another provider:
 		// the error of the CLI says what failed.
 		return ""
 	}
-	s.record.NotSignedIn(cli.Name)
+	s.record.NotSignedIn(agent.Name)
 	if in.Given() {
 		return fmt.Sprintf("%s found no sign-in, although Dagu gave it the one of the namespace: sign it in again with %q%s, or update the %s of the image",
-			binary, signIn, where, binary)
+			name, signIn, where, binary)
 	}
 	return fmt.Sprintf("%s has no sign-in and no key: sign it in with %q%s, or give the step its API key in %s, in env or secrets",
-		binary, signIn, where, key)
+		name, signIn, where, key)
 }
 
-// signInCommand returns the command by which a person signs the agent CLI
-// cli in for the namespace of the step, on the host of Worker.
-func (s *Sandbox) signInCommand(cli string) string {
+// signInCommand returns the command by which a person signs agent in for the
+// namespace of the step, on the host of Worker.
+func (s *Sandbox) signInCommand(agent string) string {
 	words := []string{"dagu", "sandbox", "sign-in"}
 	switch {
 	case s.namespace.Name == namespace.DefaultName:
@@ -157,7 +174,7 @@ func (s *Sandbox) signInCommand(cli string) string {
 	default:
 		words = append(words, "--namespace", s.namespace.Name)
 	}
-	return strings.Join(append(words, cli), " ")
+	return strings.Join(append(words, agent), " ")
 }
 
 // valueOf returns the value of the variable name in env, or "" when env
@@ -174,7 +191,7 @@ func valueOf(env []string, name string) string {
 // SignInRequest asks for a sandbox in which a person signs an agent CLI in.
 type SignInRequest struct {
 	Namespace storage.Namespace
-	// CLI is the name of the agent CLI.
+	// CLI is the name of the agent: an agent CLI, or a registered agent.
 	CLI string
 	// Log gets the lines about the sandbox, such as a pull and a download
 	// of the CLI.
@@ -213,8 +230,8 @@ type SignInSandbox struct {
 // OpenSignIn opens a new sandbox on host for req, and adds the CLI to it, as
 // for a step, when the image lacks it. Close deletes the sandbox.
 func OpenSignIn(ctx context.Context, host storage.Host, req SignInRequest) (_ *SignInSandbox, err error) {
-	c, ok := agentcli.Lookup(req.CLI)
-	if !ok || c.Sandbox == nil || c.Sandbox.SignIn == nil {
+	c, ok := agentcli.SignInOf(req.CLI)
+	if !ok {
 		return nil, fmt.Errorf("%w: %q", storage.ErrNoSignIn, req.CLI)
 	}
 	// The CLI runs in the built-in image, whose C library Dagu knows,
@@ -227,7 +244,7 @@ func OpenSignIn(ctx context.Context, host storage.Host, req SignInRequest) (_ *S
 	if err != nil {
 		return nil, err
 	}
-	pending, err := storage.StartSignIn(host, req.Namespace, c.Name)
+	pending, err := storage.StartSignIn(host, req.Namespace, req.CLI)
 	if err != nil {
 		return nil, err
 	}

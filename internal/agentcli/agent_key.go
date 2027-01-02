@@ -9,55 +9,44 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/ir"
 )
 
-// AgentKey is how a CLI takes the key that Dagu keeps for an agent, which the
-// vendor of the CLI issues for use without a person (Spec 067, "Agent keys").
-// A CLI has one only when its vendor documents that the CLI uses the key also
-// where a login is stored, so that no attempt runs on another account.
+// AgentKey tells that Dagu can keep a key for an agent of a CLI, which the
+// vendor of the CLI issues for use without a person, and that the CLI takes in
+// its KeyEnv (Spec 067, "Agent keys"). A CLI has one only when it uses the key
+// also where a login is stored, and does not go on with that login when its
+// vendor refuses the key, so that no attempt runs on another account.
 type AgentKey struct {
-	// Env names the variable of the key.
-	Env string
-	// TokenEnv names the variables of other tokens, which the CLI uses only
-	// without Env.
-	TokenEnv []string
-	// ProviderEnv names the variables that send the model requests of the
-	// CLI to a provider with a credential of its own, also with Env.
-	ProviderEnv []string
-	// Check returns an error for a key that the CLI ignores, which would
-	// leave it on a stored login. It is nil for a CLI that ignores none.
+	// Args are the options that keep the CLI from a stored login, for a CLI
+	// that goes on with one after a refused key. They leave it KeyEnv and
+	// CredentialEnv.
+	Args []string
+	// Check returns an error for a key of a kind that the CLI never takes. It
+	// is nil for a CLI that takes every kind.
 	Check func(key string) error
 }
 
-// IsCredential reports whether name is the name of a variable by which a step
-// gives the CLI a credential of its own. An attempt of a step that sets one
-// gets no key that Dagu keeps.
-func (k *AgentKey) IsCredential(name string) bool {
-	return isVariable(name, k.Env) || isVariable(name, k.TokenEnv...) || isVariable(name, k.ProviderEnv...)
-}
-
-// Environ returns env with key as the credential of the CLI. It drops the
-// variables of ProviderEnv, which the CLI would follow instead.
-func (k *AgentKey) Environ(env []string, key string) []string {
+// KeyEnviron returns env with key, the key that Dagu keeps, as the credential
+// of the CLI. It drops the variables of CredentialEnv, which the CLI would
+// follow instead.
+func (c *CLI) KeyEnviron(env []string, key string) []string {
 	out := make([]string, 0, len(env)+1)
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
-		if !isVariable(name, k.Env) && !isVariable(name, k.ProviderEnv...) {
+		if !isVariable(name, c.KeyEnv) && !isVariable(name, c.CredentialEnv...) {
 			out = append(out, entry)
 		}
 	}
-	return append(out, k.Env+"="+key)
+	return append(out, c.KeyEnv+"="+key)
 }
 
 // KeyedAgents returns the agents whose key step, a harness.run or agent.run
 // step of dag, runs on when Dagu keeps one: that of each attempt that names
-// no connection and whose CLI takes a key, outside a container. A name that
-// selects nothing counts too: the snapshot of a run lacks the entries of
-// harnesses, one of which can give the name to a CLI. open reports that the
-// provider of such an attempt is a reference, which can name any agent.
+// no connection and whose CLI takes a key, outside a container. open reports
+// that the provider of such an attempt is a reference, which can name any agent.
 func KeyedAgents(dag *ir.DAG, step ir.Step) (agents []string, open bool) {
 	if step.ExecutorConfig.Type != "harness" || step.Container != nil || dag.Container != nil {
 		return nil, false
 	}
-	for _, attempt := range ir.HarnessAttempts(step.ExecutorConfig.Config) {
+	for _, attempt := range Attempts(step.ExecutorConfig.Config, dag.Harnesses) {
 		if _, connected := attempt[ir.HarnessConnectionKey]; connected {
 			continue
 		}
@@ -67,9 +56,7 @@ func KeyedAgents(dag *ir.DAG, step ir.Step) (agents []string, open bool) {
 			open = true
 			continue
 		}
-		provider := Resolve(name, dag.Harnesses)
-		unknown := provider.CLI == nil && provider.Definition == nil
-		if unknown || provider.CLI != nil && provider.CLI.AgentKey != nil {
+		if cli := Resolve(name, dag.Harnesses).CLI; cli != nil && cli.AgentKey != nil {
 			agents = append(agents, name)
 		}
 	}

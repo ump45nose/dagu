@@ -314,9 +314,9 @@ type DAG struct {
 	// Steps with type: harness inherit this configuration.
 	// Excluded from JSON: may contain API key references or provider-specific secrets.
 	Harness *HarnessConfig `json:"-"`
-	// Harnesses contains reusable custom harness definitions available to harness steps.
-	// Excluded from JSON: derived from DAG/base config and rebuilt from YAML when needed.
-	Harnesses HarnessDefinitions `json:"-"`
+	// Harnesses contains the custom harness definitions and the registered
+	// agents available to harness steps. JSON holds the agents alone.
+	Harnesses HarnessDefinitions `json:"harnesses,omitzero"`
 	// Kubernetes contains the default Kubernetes executor configuration for the DAG.
 	// Steps with type: k8s or type: kubernetes inherit this configuration.
 	// Excluded from JSON: may contain secret references.

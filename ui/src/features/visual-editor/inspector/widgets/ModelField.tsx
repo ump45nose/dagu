@@ -229,9 +229,16 @@ export function ModelField(props: FieldProps): ReactElement {
   const send = (next: string | undefined) => onChange(next, fieldPathId.path);
   const models = usableChoice(step)?.models ?? [];
   const aliases = usableChoice(step) ? modelAliases(step) : [];
-  const placeholder = step.inheritedModel
-    ? ts('Namespace default model ({model})', { model: step.inheritedModel })
-    : ts('Choose a model');
+  const placeholder = !step.inheritedModel
+    ? ts('Choose a model')
+    : step.agent
+      ? ts('Model of {agent} ({model})', {
+          agent: step.agent,
+          model: step.inheritedModel,
+        })
+      : ts('Namespace default model ({model})', {
+          model: step.inheritedModel,
+        });
   const warnings = modelWarnings(step);
   const describedBy = warnings.length > 0 ? warningsId : undefined;
   const pick = (next: string | undefined) => {

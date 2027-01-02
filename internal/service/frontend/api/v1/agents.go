@@ -11,9 +11,14 @@ import (
 	"slices"
 
 	"github.com/dagucloud/dagu/v3/api/v1"
+	"github.com/dagucloud/dagu/v3/internal/agentcli"
 	"github.com/dagucloud/dagu/v3/internal/agentkey"
 	"github.com/dagucloud/dagu/v3/internal/audit"
 	"github.com/dagucloud/dagu/v3/internal/auth"
+	"github.com/dagucloud/dagu/v3/internal/cmn/logger"
+	"github.com/dagucloud/dagu/v3/internal/cmn/logger/tag"
+	"github.com/dagucloud/dagu/v3/internal/ir"
+	"github.com/dagucloud/dagu/v3/internal/spec"
 )
 
 // The keys of agents (Spec 067, "Agent keys") have the rights and the audit
@@ -31,13 +36,17 @@ func (a *API) ListAgents(ctx context.Context, _ api.ListAgentsRequestObject) (ap
 	if _, err := a.agentKeyNamespace(ctx, auth.Role.IsSet); err != nil {
 		return nil, err
 	}
+	agents, err := a.keyAgents(ctx)
+	if err != nil {
+		return nil, err
+	}
 	keys, err := a.agentKeyStore.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list agent keys: %w", err)
 	}
 	resp := api.ListAgents200JSONResponse{Agents: []api.Agent{}}
-	for _, agent := range agentkey.Agents() {
-		entry := api.Agent{Name: agent.Name, Cli: agent.CLI.Name, KeyVariable: agent.CLI.AgentKey.Env}
+	for _, agent := range agents {
+		entry := api.Agent{Name: agent.Name, Cli: agent.CLI.Name, KeyVariable: agent.CLI.KeyEnv}
 		if i := slices.IndexFunc(keys, func(key agentkey.Key) bool { return key.Agent == agent.Name }); i >= 0 {
 			entry.KeySetAt = &keys[i].UpdatedAt
 		}
@@ -52,7 +61,11 @@ func (a *API) SetAgentKey(ctx context.Context, request api.SetAgentKeyRequestObj
 	if err != nil {
 		return nil, err
 	}
-	key, err := agentkey.New(request.AgentName, valueOf(request.Body.Key))
+	agents, err := a.keyAgents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	key, err := agentkey.New(agents, request.AgentName, valueOf(request.Body.Key))
 	if err != nil {
 		return nil, badConnectionRequest(err.Error())
 	}
@@ -79,6 +92,25 @@ func (a *API) DeleteAgentKey(ctx context.Context, request api.DeleteAgentKeyRequ
 	}
 	a.logAudit(ctx, audit.CategoryConnection, "agent_key_delete", map[string]any{"namespace": namespace, "agent": request.AgentName})
 	return api.DeleteAgentKey204Response{}, nil
+}
+
+// keyAgents returns the agents of the API's namespace that take a key. The
+// base config of the namespace registers those with a name of their own.
+func (a *API) keyAgents(ctx context.Context) ([]agentcli.Provider, error) {
+	if a.baseConfigStore == nil {
+		return agentkey.Agents(nil), nil
+	}
+	var defs ir.HarnessDefinitions
+	baseConfig, err := a.baseConfigStore.GetSpec(ctx)
+	if err == nil {
+		defs, err = spec.BaseHarnesses([]byte(baseConfig))
+	}
+	if err != nil {
+		// The error can quote the base config, which a viewer may not read.
+		logger.Error(ctx, "Failed to load base config", tag.Error(err))
+		return nil, ErrFailedToLoadBaseConfig
+	}
+	return agentkey.Agents(defs), nil
 }
 
 // agentKeyNamespace returns the namespace of the keys that the API serves,

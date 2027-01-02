@@ -12,26 +12,27 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dagucloud/dagu/v3/internal/agentcli"
 	"github.com/dagucloud/dagu/v3/internal/sandbox"
 )
 
-// SignIn is whether an agent CLI that a person can sign in for the steps of
-// a namespace has a sign-in on a host (Spec 117, "Agents"). The folder of a
-// sign-in holds the credential of the CLI and the locks under which the CLI
-// renews it.
+// SignIn is whether an agent that a person can sign in for the steps of a
+// namespace has a sign-in on a host (Spec 117, "Agents"). The folder of a
+// sign-in holds the credential of the CLI of the agent and the locks under
+// which the CLI renews it.
 type SignIn struct {
-	// CLI is the name of the agent CLI.
+	// CLI is the name of the agent: an agent CLI, or a registered agent.
 	CLI string
 	// SignedIn tells that its folder holds each file of its credential.
 	SignedIn bool
 }
 
-// SignInDir returns the folder in which the agent CLI cli keeps the sign-in
-// of a person for the namespace ns on host, and makes it when there is
-// none. Only the user of Dagu can open it.
+// SignInDir returns the folder in which the CLI of the agent cli keeps the
+// sign-in of a person for the namespace ns on host, and makes it when there
+// is none. Only the user of Dagu can open it.
 func SignInDir(host Host, ns Namespace, cli string) (string, error) {
 	if _, err := signInOf(cli); err != nil {
 		return "", err
@@ -46,7 +47,7 @@ func SignInDir(host Host, ns Namespace, cli string) (string, error) {
 	return dir, nil
 }
 
-// SignedIn reports whether the agent CLI cli has a sign-in for ns on host.
+// SignedIn reports whether the agent cli has a sign-in for ns on host.
 // It opens none of its files.
 func SignedIn(host Host, ns Namespace, cli string) (bool, error) {
 	in, err := signInOf(cli)
@@ -64,24 +65,41 @@ func SignedIn(host Host, ns Namespace, cli string) (bool, error) {
 	return signedIn, nil
 }
 
-// SignIns returns, for each agent CLI that a person can sign in, by name,
-// whether it has a sign-in for ns on host.
+// SignIns returns, by name, each agent CLI that a person can sign in, and
+// whether it has a sign-in for ns on host, and each registered agent that has
+// one.
 func SignIns(host Host, ns Namespace) ([]SignIn, error) {
+	folder, err := ns.folder()
+	if err != nil {
+		return nil, err
+	}
+	names := agentcli.Names()
+	kept, err := os.ReadDir(filepath.Join(host.Dir, signInsDir, folder))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read the sign-ins: %w", err)
+	}
+	for _, entry := range kept {
+		names = append(names, entry.Name())
+	}
+	slices.Sort(names)
 	var list []SignIn
-	for _, cli := range agentcli.All() {
-		if cli.Sandbox == nil || cli.Sandbox.SignIn == nil {
+	for _, name := range slices.Compact(names) {
+		cli, ok := agentcli.SignInOf(name)
+		if !ok {
 			continue
 		}
-		signedIn, err := SignedIn(host, ns, cli.Name)
+		signedIn, err := SignedIn(host, ns, name)
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, SignIn{CLI: cli.Name, SignedIn: signedIn})
+		if signedIn || name == cli.Name {
+			list = append(list, SignIn{CLI: name, SignedIn: signedIn})
+		}
 	}
 	return list, nil
 }
 
-// SignOut deletes the folder of the sign-in of the agent CLI cli for ns on
+// SignOut deletes the folder of the sign-in of the agent cli for ns on
 // host, and the folders of its pending sign-ins, which then keep nothing.
 // It returns ErrNotFound when the folder of the sign-in held none. A
 // command of the CLI that runs meanwhile can fail.
@@ -119,7 +137,7 @@ func foundIf(found bool) error {
 // CLI, beside the folder of its sign-in.
 const pendingSuffix = ".pending"
 
-// PendingSignIn is a sign-in of an agent CLI for a namespace on a host that
+// PendingSignIn is a sign-in of an agent for a namespace on a host that
 // a person makes now. The CLI writes its credential in an empty folder of
 // its own, so that the sign-in of the namespace stays as it was until End,
 // and a CLI that logs out before it signs in finds nothing to log out.
@@ -132,8 +150,8 @@ type PendingSignIn struct {
 	files []string
 }
 
-// StartSignIn makes the folder of a sign-in of the agent CLI cli for ns on
-// host that a person makes now. Only the user of Dagu can open it.
+// StartSignIn makes the folder of a sign-in of the agent cli for ns on host
+// that a person makes now. Only the user of Dagu can open it.
 func StartSignIn(host Host, ns Namespace, cli string) (*PendingSignIn, error) {
 	in, err := signInOf(cli)
 	if err != nil {
@@ -268,20 +286,20 @@ func DeleteSignIns(ctx context.Context, host Host, ns Namespace) error {
 	return err
 }
 
-// ErrNoSignIn is the error of an agent CLI that no person signs in for the
-// steps of a namespace.
+// ErrNoSignIn is the error of an agent that no person signs in for the steps
+// of a namespace.
 var ErrNoSignIn = errors.New("no agent CLI of that name signs in for sandboxes")
 
-// signInOf returns the sign-in of the agent CLI cli.
+// signInOf returns the sign-in of the CLI of the agent cli.
 func signInOf(cli string) (*agentcli.SignIn, error) {
-	c, ok := agentcli.Lookup(cli)
-	if !ok || c.Sandbox == nil || c.Sandbox.SignIn == nil {
+	c, ok := agentcli.SignInOf(cli)
+	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrNoSignIn, cli)
 	}
 	return c.Sandbox.SignIn, nil
 }
 
-// signInPath returns the folder of the sign-in of cli, a CLI of signInOf,
+// signInPath returns the folder of the sign-in of cli, an agent of signInOf,
 // for ns on host.
 func signInPath(host Host, ns Namespace, cli string) (string, error) {
 	folder, err := ns.folder()

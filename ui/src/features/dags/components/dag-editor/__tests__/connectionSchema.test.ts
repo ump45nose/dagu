@@ -224,6 +224,7 @@ const CONNECTION_FIELDS: Record<string, ConnectionUse | null> = {
   chatCompletionActionConfig: 'model',
   agentRunActionConfig: 'model',
   'agentRunActionConfig.properties.fallback.items': 'model',
+  harnessRegisteredAgent: 'model',
   harnessProviderConfig: null,
   harnessExecutorConfig: null,
   'mcpServers.items.oneOf.1': null,

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/dagucloud/dagu/v3/internal/agentcli"
+	"github.com/dagucloud/dagu/v3/internal/ir"
 	"github.com/dagucloud/dagu/v3/internal/namespace"
 	"github.com/dagucloud/dagu/v3/internal/runtime"
 	"github.com/dagucloud/dagu/v3/internal/sandbox/client"
@@ -27,17 +28,17 @@ import (
 // not.
 func TestSignIn(t *testing.T) {
 	host := storage.Host{Dir: t.TempDir()}
-	claude, codex := lookUpCLI(t, "claude"), lookUpCLI(t, "codex")
+	claude, codex := agentcli.Resolve("claude", nil), agentcli.Resolve("codex", nil)
 	box := &Sandbox{
 		host:      host,
 		namespace: storage.Namespace{Name: namespace.DefaultName},
 		env:       []string{"HOME=/root", "CODEX_HOME=/image/codex", "ANTHROPIC_API_KEY="},
 		stepEnv:   map[string]string{"ANTHROPIC_API_KEY": ""},
 	}
-	for _, cli := range []*agentcli.CLI{claude, codex} {
-		in, err := box.SignIn(cli)
+	for _, agent := range []agentcli.Provider{claude, codex} {
+		in, err := box.SignIn(agent)
 		require.NoError(t, err)
-		assert.Equal(t, SignIn{}, in, "%s without a sign-in", cli.Name)
+		assert.Equal(t, SignIn{}, in, "%s without a sign-in", agent.Name)
 	}
 
 	signIn := func(cli, file string) string {
@@ -65,18 +66,21 @@ func TestSignIn(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []guest.Link{{Path: "/home/node/.codex/auth.json", Target: filepath.Join(codexDir, "auth.json")}}, in.Links)
 
-	for cli, own := range map[*agentcli.CLI][]string{
-		claude: {
+	for _, tc := range []struct {
+		agent agentcli.Provider
+		own   []string
+	}{
+		{claude, []string{
 			"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
 			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
 			"CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
 			"CLAUDE_SECURESTORAGE_CONFIG_DIR",
-		},
-		codex: {"CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_HOME", "HOME"},
+		}},
+		{codex, []string{"CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_FEDERATION_RULE_ID", "CODEX_HOME", "HOME"}},
 	} {
-		for _, name := range own {
+		for _, name := range tc.own {
 			box.stepEnv = map[string]string{name: "/work/" + name}
-			in, err := box.SignIn(cli)
+			in, err := box.SignIn(tc.agent)
 			require.NoError(t, err)
 			assert.Equal(t, SignIn{Own: name}, in)
 		}
@@ -86,9 +90,58 @@ func TestSignIn(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, in.Given(), "a folder of the settings of claude")
 
-	in, err = box.SignIn(lookUpCLI(t, "gemini"))
+	in, err = box.SignIn(agentcli.Resolve("gemini", nil))
 	require.NoError(t, err)
 	assert.Equal(t, SignIn{}, in)
+}
+
+// A registered agent gets the sign-in under its own name, never that of its
+// CLI, whose home directory in the step gives the agent none either. Its CLI
+// has a folder of its own, since that of the CLI in the sandbox can hold
+// another login, unless the step chooses one.
+func TestSignInRegisteredAgent(t *testing.T) {
+	host, ns := storage.Host{Dir: t.TempDir()}, storage.Namespace{Name: namespace.DefaultName}
+	box := &Sandbox{
+		host: host, namespace: ns,
+		env: []string{"HOME=/root", "CODEX_HOME=/image/codex"}, stepEnv: map[string]string{"HOME": "/root"},
+	}
+	codex, claude := registeredAgent("codex"), registeredAgent("claude")
+	signIn := func(name, file string) string {
+		t.Helper()
+		dir, err := storage.SignInDir(host, ns, name)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte("{}"), 0o600))
+		return dir
+	}
+
+	signIn("codex", "auth.json")
+	in, err := box.SignIn(codex)
+	require.NoError(t, err)
+	assert.Equal(t, SignIn{}, in)
+
+	dir := signIn("codex-work", "auth.json")
+	in, err = box.SignIn(codex)
+	require.NoError(t, err)
+	assert.Equal(t, SignIn{
+		Env:    []string{"CODEX_HOME=/root/.codex-work"},
+		Shares: []client.Share{{Path: dir}},
+		Links:  []guest.Link{{Path: "/root/.codex-work/auth.json", Target: filepath.Join(dir, "auth.json")}},
+	}, in)
+
+	dir = signIn("claude-work", ".credentials.json")
+	in, err = box.SignIn(claude)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"CLAUDE_SECURESTORAGE_CONFIG_DIR=" + dir, "CLAUDE_CONFIG_DIR=/root/.claude-work"}, in.Env)
+	box.stepEnv["CLAUDE_CONFIG_DIR"] = "/work/.claude"
+	in, err = box.SignIn(claude)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"CLAUDE_SECURESTORAGE_CONFIG_DIR=" + dir}, in.Env)
+}
+
+// registeredAgent returns the registered agent cli-work of cli.
+func registeredAgent(cli string) agentcli.Provider {
+	name := cli + "-work"
+	return agentcli.Resolve(name, ir.HarnessDefinitions{name: {Agent: &ir.RegisteredAgent{CLI: cli}}})
 }
 
 // A CLI that said that it has no sign-in and no key learns the command that
@@ -128,14 +181,12 @@ func TestNotSignedIn(t *testing.T) {
 			`gemini has no sign-in and no key in the sandbox: give the step its API key in GEMINI_API_KEY, in env or secrets, or name the sandbox and sign gemini in with "dagu sandbox shell NAME -- gemini"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, tc.box.NotSignedIn(lookUpCLI(t, tc.cli), tc.cli, tc.in))
+			assert.Equal(t, tc.want, tc.box.NotSignedIn(agentcli.Resolve(tc.cli, nil), tc.cli, tc.in))
 		})
 	}
-}
 
-func lookUpCLI(t *testing.T, name string) *agentcli.CLI {
-	t.Helper()
-	cli, ok := agentcli.Lookup(name)
-	require.True(t, ok)
-	return cli
+	box := &Sandbox{namespace: storage.Namespace{Name: namespace.DefaultName}}
+	assert.Equal(t, `codex-work has no sign-in and no key: sign it in with "dagu sandbox sign-in codex-work", or give the step its API key in CODEX_API_KEY, in env or secrets`,
+		box.NotSignedIn(registeredAgent("codex"), "codex", SignIn{}))
+	assert.Empty(t, box.NotSignedIn(registeredAgent("copilot"), "copilot", SignIn{}), "a sign-in in the sandbox belongs to copilot")
 }

@@ -64,6 +64,7 @@ func TestAgentSetKeyRefuses(t *testing.T) {
 	c, _ := testConnectionCLI(client, strings.NewReader(""), nil)
 
 	require.EqualError(t, c.setAgentKey(context.Background(), "claude", true), `agent "claude" takes no key; the agents that take one are copilot, droid`)
+	require.ErrorContains(t, c.setAgentKey(context.Background(), "copilot-work", true), `no agent "copilot-work" is registered`)
 	require.ErrorContains(t, c.setAgentKey(context.Background(), "droid", false), "pass --key-stdin with the key on stdin")
 	for _, request := range fake.sent() {
 		assert.NotContains(t, request, "PUT")

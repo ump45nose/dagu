@@ -538,6 +538,7 @@ export function ParametersSection({
     );
   };
 
+  const defaultAgent = modelDefaults?.harness?.provider;
   const uiSchema = useMemo(
     () => ({
       ...(formSchema
@@ -545,12 +546,13 @@ export function ParametersSection({
             formSchema,
             connectionNamePattern(schema),
             action.trim(),
-            ts
+            ts,
+            defaultAgent
           )
         : {}),
       'ui:submitButtonOptions': { norender: true },
     }),
-    [formSchema, schema, action, ts]
+    [formSchema, schema, action, ts, defaultAgent]
   );
   const extraErrors = useMemo(
     () => issuesToErrorSchema(fieldIssues),

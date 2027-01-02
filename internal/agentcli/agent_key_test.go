@@ -5,7 +5,7 @@ package agentcli
 
 import (
 	"runtime"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -39,10 +39,21 @@ func TestKeyedAgents(t *testing.T) {
 			want: []string{"droid"}, open: true,
 		},
 		{
+			name: "RegisteredAgents", dag: ir.DAG{Harnesses: ir.HarnessDefinitions{
+				"amp-work":     {Agent: &ir.RegisteredAgent{CLI: "amp"}},
+				"copilot-work": {Agent: &ir.RegisteredAgent{CLI: "copilot", Connection: "openai"}},
+				"claude-work":  {Agent: &ir.RegisteredAgent{CLI: "claude"}},
+			}},
+			step: harness(map[string]any{"provider": "amp-work", "fallback": []any{
+				map[string]any{"provider": "copilot-work"}, map[string]any{"provider": "claude-work"},
+			}}),
+			want: []string{"amp-work"},
+		},
+		{
 			name: "CustomHarness", dag: ir.DAG{Harnesses: ir.HarnessDefinitions{"amp": {Binary: "my-amp"}}},
 			step: harness(map[string]any{"provider": "amp"}),
 		},
-		{name: "Snapshot", step: harness(map[string]any{"provider": "amp-team"}), want: []string{"amp-team"}},
+		{name: "Unknown", step: harness(map[string]any{"provider": "amp-team"})},
 		{name: "Container", step: inContainer},
 		{name: "DAGContainer", dag: ir.DAG{Container: &ir.Container{Image: "alpine"}}, step: harness(map[string]any{"provider": "amp"})},
 		{name: "Command", step: ir.Step{ExecutorConfig: ir.ExecutorConfig{Type: "command"}}},
@@ -55,28 +66,18 @@ func TestKeyedAgents(t *testing.T) {
 	}
 }
 
-var toolKey = AgentKey{Env: "TOOL_KEY", TokenEnv: []string{"TOOL_TOKEN"}, ProviderEnv: []string{"TOOL_PROVIDER"}}
-
-// The key replaces each credential that the CLI would use instead of it.
-func TestAgentKeyEnviron(t *testing.T) {
-	t.Parallel()
-	assert.Equal(t, []string{"PATH=/bin", "TOOL_TOKEN=token", "TOOL_KEY=new"},
-		toolKey.Environ([]string{"PATH=/bin", "TOOL_KEY=old", "TOOL_TOKEN=token", "TOOL_PROVIDER=https://other.example"}, "new"))
+var toolCLI = CLI{
+	KeyEnv: "TOOL_KEY", CredentialEnv: []string{"TOOL_PROVIDER"}, AgentKey: &AgentKey{},
 }
 
-// A variable in other letter case is a credential of the step, and one that
-// the key replaces, only on Windows, which reads it as the same variable.
-func TestAgentKeyLetterCase(t *testing.T) {
+// The key replaces each credential that the CLI would use instead of it.
+// Windows reads a name in any letter case as the same variable.
+func TestKeyEnviron(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"TOOL_KEY", "TOOL_TOKEN", "TOOL_PROVIDER"} {
-		assert.True(t, toolKey.IsCredential(name), name)
-		assert.Equal(t, runtime.GOOS == "windows", toolKey.IsCredential(strings.ToLower(name)), name)
-	}
-	assert.False(t, toolKey.IsCredential("PATH"))
-
-	kept := []string{"tool_key=old", "TOOL_KEY=new"}
+	want := []string{"PATH=/bin", "tool_key=old", "GH_TOKEN=token", "TOOL_KEY=new"}
 	if runtime.GOOS == "windows" {
-		kept = kept[1:]
+		want = slices.Delete(want, 1, 2)
 	}
-	assert.Equal(t, kept, toolKey.Environ([]string{"tool_key=old"}, "new"))
+	assert.Equal(t, want, toolCLI.KeyEnviron(
+		[]string{"PATH=/bin", "TOOL_KEY=old", "tool_key=old", "GH_TOKEN=token", "TOOL_PROVIDER=https://other.example"}, "new"))
 }

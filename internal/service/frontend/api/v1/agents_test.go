@@ -18,6 +18,7 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/auth"
 	"github.com/dagucloud/dagu/v3/internal/cmn/config"
 	"github.com/dagucloud/dagu/v3/internal/cmn/crypto"
+	"github.com/dagucloud/dagu/v3/internal/dagsettings"
 	"github.com/dagucloud/dagu/v3/internal/namespace"
 	"github.com/dagucloud/dagu/v3/internal/persis"
 	persiststore "github.com/dagucloud/dagu/v3/internal/persis/store"
@@ -29,8 +30,16 @@ import (
 // testAgentKey is the made-up key of the tests.
 const testAgentKey = "fk-made-up-agent-key"
 
-// newAgentsTestAPI returns the API of the namespace ops, with connections off,
-// its store of agent keys, and its audit log.
+// registeredBaseConfig is a base config that registers an agent of copilot.
+type registeredBaseConfig struct{ dagsettings.BaseConfigStore }
+
+func (registeredBaseConfig) GetSpec(context.Context) (string, error) {
+	return "harnesses: {copilot-work: {cli: copilot}, claude-work: {cli: claude, config_dir: /srv/claude}}", nil
+}
+
+// newAgentsTestAPI returns the API of the namespace ops, with connections off
+// and a base config that registers the agent copilot-work, its store of agent
+// keys, and its audit log.
 func newAgentsTestAPI(t *testing.T) (*apiv1.API, agentkey.Store, *recordingAuditStore) {
 	t.Helper()
 	enc, err := crypto.NewEncryptor("test-key")
@@ -40,7 +49,7 @@ func newAgentsTestAPI(t *testing.T) (*apiv1.API, agentkey.Store, *recordingAudit
 	cfg := &config.Config{}
 	runs := runtime.NewManager(nil, nil, cfg, runtime.WithManagerNamespace(namespace.Namespace{Name: "ops"}))
 	return apiv1.New(nil, nil, nil, nil, runs, cfg, nil, nil, prometheus.NewRegistry(), nil,
-		apiv1.WithAgentKeyStore(keys), apiv1.WithAuditService(audit.New(entries))), keys, entries
+		apiv1.WithBaseConfigStore(registeredBaseConfig{}), apiv1.WithAgentKeyStore(keys), apiv1.WithAuditService(audit.New(entries))), keys, entries
 }
 
 func setAgentKey(ctx context.Context, a *apiv1.API, agent, key string) error {
@@ -70,21 +79,23 @@ func TestAgentKeys(t *testing.T) {
 	assert.Equal(t, []apigen.Agent{
 		{Name: "amp", Cli: "amp", KeyVariable: "AMP_API_KEY"},
 		{Name: "copilot", Cli: "copilot", KeyVariable: "COPILOT_GITHUB_TOKEN"},
+		{Name: "copilot-work", Cli: "copilot", KeyVariable: "COPILOT_GITHUB_TOKEN"},
 		{Name: "droid", Cli: "droid", KeyVariable: "FACTORY_API_KEY"},
 	}, list())
 
-	require.NoError(t, setAgentKey(admin, a, "droid", testAgentKey))
-	stored, err := keys.Get(admin, "droid")
+	require.NoError(t, setAgentKey(admin, a, "copilot-work", testAgentKey))
+	stored, err := keys.Get(admin, "copilot-work")
 	require.NoError(t, err)
 	assert.Equal(t, testAgentKey, stored.Value)
+	assert.Equal(t, "copilot", stored.CLI)
 	agents := list()
-	assert.Nil(t, agents[0].KeySetAt)
+	assert.Nil(t, agents[1].KeySetAt, "the key of copilot-work is not one of copilot")
 	require.NotNil(t, agents[2].KeySetAt)
 	assert.True(t, stored.UpdatedAt.Equal(*agents[2].KeySetAt))
 
-	require.NoError(t, deleteAgentKey(admin, a, "droid"))
+	require.NoError(t, deleteAgentKey(admin, a, "copilot-work"))
 	assert.Nil(t, list()[2].KeySetAt)
-	requireStatus(t, http.StatusNotFound, deleteAgentKey(admin, a, "droid"))
+	requireStatus(t, http.StatusNotFound, deleteAgentKey(admin, a, "copilot-work"))
 
 	var actions []string
 	for _, entry := range entries.entries {
@@ -103,10 +114,12 @@ func TestSetAgentKeyRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		name, agent, key, want string
 	}{
-		{"UnknownAgent", "claude", testAgentKey, `agent "claude" takes no key; the agents that take one are amp, copilot, droid`},
+		{"UnknownAgent", "claude", testAgentKey, `agent "claude" takes no key; the agents that take one are amp, copilot, copilot-work, droid`},
+		{"UnregisteredAgent", "copilot-personal", testAgentKey, `no agent "copilot-personal" is registered; add it to harnesses in the base config of the namespace, with cli: copilot`},
 		{"Empty", "droid", "", "the key is empty"},
 		{"Space", "droid", testAgentKey + " ", "the key has a space or another character that no key has"},
 		{"ClassicToken", "copilot", "ghp_made-up", "fine-grained"},
+		{"ClassicTokenOfRegisteredAgent", "copilot-work", "ghp_made-up", "fine-grained"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := setAgentKey(admin, a, tc.agent, tc.key)

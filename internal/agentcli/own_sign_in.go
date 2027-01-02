@@ -10,20 +10,20 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/ir"
 )
 
-// SignInUse is an agent CLI that attempts of a harness.run step run on a
-// sign-in that a person makes for it.
+// SignInUse is an agent that attempts of a harness.run step run on a sign-in
+// that a person makes for it.
 type SignInUse struct {
-	CLI *CLI
+	Agent Provider
 	// Attempts are the indexes of those attempts, in order: 0 for the step
 	// itself, and i for its ith fallback.
 	Attempts []int
 }
 
-// OwnSignIns returns the built-in CLIs, once each and in the order of the
-// attempts, that the attempts of step, a harness.run step, run on the
-// sign-in that Dagu keeps for them, unless the variables of the step give
-// the CLI a credential of its own, as Sandbox.CredentialVars tells (Spec
-// 117, "Agents"). Such an attempt runs a CLI that a person can sign in,
+// OwnSignIns returns the built-in CLIs and the registered agents, once each
+// and in the order of the attempts, that the attempts of step, a harness.run
+// step, run on the sign-in that Dagu keeps for them, unless the variables of
+// the step give the CLI a credential of its own, as Provider.SandboxVars tells
+// (Spec 117, "Agents"). Such an attempt runs a CLI that a person can sign in,
 // uses no model connection, and sets no option that changes the provider,
 // base URL, credential, or server of the CLI. defs, dagLLM, and inherit
 // are those of ModelConnections.
@@ -37,8 +37,9 @@ func OwnSignIns(step ir.Step, defs ir.HarnessDefinitions, dagLLM *ir.LLMConfig, 
 	}
 	var uses []SignInUse
 	for i, attempt := range ir.HarnessAttempts(step.ExecutorConfig.Config) {
-		provider, _ := attempt["provider"].(string)
-		cli := Resolve(strings.TrimSpace(provider), defs).CLI
+		name, _ := attempt["provider"].(string)
+		agent := Resolve(strings.TrimSpace(name), defs)
+		cli := agent.CLI
 		if connected[i] || cli == nil || cli.Model == nil || cli.Sandbox == nil || cli.Sandbox.SignIn == nil {
 			continue
 		}
@@ -49,10 +50,10 @@ func OwnSignIns(step ir.Step, defs ir.HarnessDefinitions, dagLLM *ir.LLMConfig, 
 		if err != nil || len(options.ConflictingOptions(attempt)) > 0 || len(options.ConflictingArgs(args)) > 0 {
 			continue
 		}
-		if j := slices.IndexFunc(uses, func(use SignInUse) bool { return use.CLI == cli }); j >= 0 {
+		if j := slices.IndexFunc(uses, func(use SignInUse) bool { return use.Agent.Name == agent.Name }); j >= 0 {
 			uses[j].Attempts = append(uses[j].Attempts, i)
 		} else {
-			uses = append(uses, SignInUse{CLI: cli, Attempts: []int{i}})
+			uses = append(uses, SignInUse{Agent: agent, Attempts: []int{i}})
 		}
 	}
 	return uses

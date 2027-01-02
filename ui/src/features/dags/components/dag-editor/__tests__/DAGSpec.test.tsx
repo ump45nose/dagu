@@ -24,6 +24,7 @@ import type { VisualEditorValidation } from '@/features/visual-editor';
 import { ConnectionProviderName, ConnectionStatus } from '@/api/v1/schema';
 import { NO_CONNECTIONS, type EditorConnections } from '../connectionSchema';
 import DAGSpec from '../DAGSpec';
+import type { InheritedHarness } from '../harnesses';
 import { connectionHint } from './connectionHint';
 
 const mocks = vi.hoisted(() => {
@@ -272,7 +273,7 @@ type VisualProps = {
   toolbarTrail?: React.ReactNode;
   workflowPanel?: React.ReactNode;
   canvasOverlay?: React.ReactNode;
-  harnesses?: string[];
+  inheritedHarness?: InheritedHarness;
   connections?: EditorConnections;
 };
 const visual = vi.hoisted(() => ({ props: null as VisualProps | null }));
@@ -1505,15 +1506,16 @@ describe('DAGSpec visual view', () => {
     expect(screen.getByTestId('diff-edited')).toHaveTextContent('# typed');
   });
 
-  it('gives the visual editor the harnesses of the document', async () => {
-    mocks.useQuery.mockReturnValue(
-      specData({
-        spec: 'harnesses:\n  team-agent:\n    binary: team-agent\nsteps:\n  - action: harness.run\n    with:\n      prompt: Write tests\n',
-      })
-    );
-    await renderSpec();
+  it('gives the visual editor the agents of the base config', async () => {
+    const inheritedHarness: InheritedHarness = {
+      provider: 'claude-work',
+      agents: [{ name: 'claude-work', cli: 'claude' }],
+    };
+    await renderSpec({
+      editorHints: { inheritedLegacyDefinitions: [], inheritedHarness },
+    });
 
-    expect(visual.props?.harnesses).toEqual(['team-agent']);
+    expect(visual.props?.inheritedHarness).toEqual(inheritedHarness);
   });
 
   // The step form shows a connection picker only with the editor's list.

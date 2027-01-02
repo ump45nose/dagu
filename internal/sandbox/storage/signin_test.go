@@ -76,6 +76,30 @@ func TestSignIns(t *testing.T) {
 	require.NoError(t, storage.DeleteSignIns(ctx, host, ops), "a namespace without sign-ins")
 }
 
+// A registered agent has a sign-in under its own name, in the list while it
+// has one. A name that no entry of harnesses with cli can have is no folder.
+func TestSignInsRegisteredAgent(t *testing.T) {
+	host := storage.Host{Dir: t.TempDir()}
+	dir, err := storage.SignInDir(host, defaultNamespace, "codex-work")
+	require.NoError(t, err)
+	list := func() []storage.SignIn {
+		t.Helper()
+		list, err := storage.SignIns(host, defaultNamespace)
+		require.NoError(t, err)
+		return list
+	}
+	assert.Equal(t, []storage.SignIn{{CLI: "antigravity"}, {CLI: "claude"}, {CLI: "codex"}}, list())
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "auth.json"), []byte("{}"), 0o600))
+	assert.Equal(t, []storage.SignIn{{CLI: "antigravity"}, {CLI: "claude"}, {CLI: "codex"}, {CLI: "codex-work", SignedIn: true}}, list())
+	require.NoError(t, storage.SignOut(t.Context(), host, defaultNamespace, "codex-work"))
+	assert.Equal(t, []storage.SignIn{{CLI: "antigravity"}, {CLI: "claude"}, {CLI: "codex"}}, list())
+
+	for _, name := range []string{"codex-../../claude", "codex-Work", "gemini-work", "antigravity-work", "work"} {
+		_, err := storage.SignInDir(host, defaultNamespace, name)
+		require.ErrorIs(t, err, storage.ErrNoSignIn, name)
+	}
+}
+
 // A pending sign-in starts in an empty folder of its own. Its end puts the
 // credential that the CLI wrote there in place of the sign-in of the
 // namespace, and nothing else of what the CLI wrote, such as the lock and

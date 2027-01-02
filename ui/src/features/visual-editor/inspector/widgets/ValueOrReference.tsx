@@ -425,8 +425,8 @@ export function FreeValueField(props: FieldProps): ReactElement {
 
 /**
  * rjsf field for a string that suggests the listed values of its union (see
- * `suggestedValues`) and takes any other text, such as a provider name that
- * is built-in or custom.
+ * `suggestedValues`) in their order and takes any other text, such as a
+ * provider name that is built-in or custom.
  */
 export function SuggestedTextField(props: FieldProps): ReactElement {
   const {
@@ -436,6 +436,7 @@ export function SuggestedTextField(props: FieldProps): ReactElement {
     disabled,
     readonly,
     schema,
+    uiSchema,
     required,
   } = props;
   const label = fieldTitle(props);
@@ -451,6 +452,8 @@ export function SuggestedTextField(props: FieldProps): ReactElement {
         aria-label={label}
         value={typeof formData === 'string' ? formData : ''}
         suggestions={suggestedValues(schema) ?? []}
+        keepOrder
+        placeholder={getUiOptions(uiSchema).placeholder}
         disabled={Boolean(disabled || readonly)}
         className="h-7 px-2 text-xs"
         onValueChange={(text) =>

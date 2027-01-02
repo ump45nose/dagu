@@ -707,7 +707,7 @@ func (s *step) build(ctx stepBuildContext) (*ir.Step, error) {
 	actionErrs, stop := runStepActionStages(ctx, s, result)
 	errs = append(errs, actionErrs...)
 	if stop {
-		return nil, appendAgentRunNeeds(ctx, errs, agentRun)
+		return nil, appendAgentRunNeeds(ctx, agentRunSource{label: "with"}, errs, agentRun)
 	}
 
 	// Final validators run after the executor type is determined
@@ -742,7 +742,7 @@ func (s *step) build(ctx stepBuildContext) (*ir.Step, error) {
 	result.NegativePolicyValues = negativePolicyValues(s, result)
 
 	if len(errs) > 0 {
-		return nil, appendAgentRunNeeds(ctx, errs, agentRun)
+		return nil, appendAgentRunNeeds(ctx, agentRunSource{label: "with"}, errs, agentRun)
 	}
 
 	return result, nil
@@ -2495,6 +2495,7 @@ func buildStepExecutor(ctx stepBuildContext, s *step, result *ir.Step) error {
 				result.ExecutorConfig.Metadata = make(map[string]any, 1)
 			}
 			result.ExecutorConfig.Metadata[ir.HarnessInheritedOptionsKey] = inherited
+			result.ExecutorConfig.Metadata[ir.HarnessInheritedFromKey] = harnessProviderName(ctx.dag.Harness.Config)
 		}
 	}
 	if isKubernetesExecutorType(result.ExecutorConfig.Type) && ctx.dag != nil && ctx.dag.Kubernetes != nil {
@@ -2647,13 +2648,16 @@ func mergeRedisConfig(dagRedis *ir.RedisConfig, stepConfig map[string]any) {
 }
 
 // mergeHarnessConfig applies DAG-level harness defaults to a step config and
-// returns the merged config with the sorted keys it inherited.
+// returns the merged config with the sorted keys it inherited, fallback
+// aside. A registered agent takes only the fallback of a block for another
+// agent, whose options can hold the login of that agent.
 func mergeHarnessConfig(dagHarness *ir.HarnessConfig, defs ir.HarnessDefinitions, stepConfig map[string]any) (map[string]any, []string) {
 	effectiveProvider := harnessProviderName(stepConfig)
 	if effectiveProvider == "" && dagHarness != nil {
 		effectiveProvider = harnessProviderName(dagHarness.Config)
 	}
-	if agentcli.Resolve(effectiveProvider, defs).CLI != nil {
+	provider := agentcli.Resolve(effectiveProvider, defs)
+	if provider.CLI != nil {
 		stepConfig = ir.NormalizeBuiltinHarnessFlagKeys(stepConfig)
 	}
 
@@ -2668,7 +2672,10 @@ func mergeHarnessConfig(dagHarness *ir.HarnessConfig, defs ir.HarnessDefinitions
 
 	def := defs[effectiveProvider]
 	dagConfig := dagHarness.Config
-	if agentcli.Resolve(effectiveProvider, defs).CLI != nil {
+	switch {
+	case provider.Registered != nil && effectiveProvider != harnessProviderName(dagConfig):
+		dagConfig = nil
+	case provider.CLI != nil:
 		dagConfig = ir.NormalizeBuiltinHarnessFlagKeys(dagConfig)
 	}
 	// Remote ACP agents accept no CLI options, so DAG-level options meant for

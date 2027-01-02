@@ -8298,7 +8298,7 @@ paths:
   /sandboxes/sign-ins:
     get:
       summary: "List the sign-ins of agent CLIs"
-      description: "Lists the agent CLIs that a person can sign in for the agent steps of a namespace, and whether each has a sign-in for that namespace on a host, that of the server unless host names another, as dagu sandbox sign-in does. A person signs a CLI in through the web terminal, with the query parameter signIn. Any caller who can see the DAGs of the namespace."
+      description: "Lists the agent CLIs that a person can sign in for the agent steps of a namespace, and the registered agents that are signed in, and whether each has a sign-in for that namespace on a host, that of the server unless host names another, as dagu sandbox sign-in does. A person signs a CLI in through the web terminal, with the query parameter signIn. Any caller who can see the DAGs of the namespace."
       operationId: "listSandboxSignIns"
       tags:
         - "sandboxes"
@@ -8308,7 +8308,7 @@ paths:
         - $ref: "#/components/parameters/SandboxSignInNamespace"
       responses:
         "200":
-          description: "The agent CLIs, by name"
+          description: "The agent CLIs and registered agents, by name"
           content:
             application/json:
               schema:
@@ -8337,7 +8337,7 @@ paths:
         - $ref: "#/components/parameters/SandboxSignInNamespace"
         - name: cli
           in: query
-          description: "Name of the agent CLI, as the list of sign-ins gives it"
+          description: "Name of the agent CLI or registered agent, as the list of sign-ins gives it"
           required: true
           schema:
             type: string
@@ -16994,7 +16994,7 @@ paths:
   /agents:
     get:
       summary: "List agents"
-      description: "Lists the agents whose key this server can keep, in name order, and tells which of them have one. An agent is a name for an agent CLI and one login. Needs viewer or above in the namespace."
+      description: "Lists the agents whose key this server can keep, in name order, and tells which of them have one. An agent is a name for an agent CLI and one login: that of the CLI, or an entry of harnesses with cli in the base config of the namespace. Needs viewer or above in the namespace."
       operationId: "listAgents"
       tags:
         - "agents"
@@ -17036,7 +17036,7 @@ paths:
           $ref: "#/components/responses/ConnectionError"
     delete:
       summary: "Remove the key of an agent"
-      description: "Deletes the key here, and the steps of the agent run on the login that its CLI has. The key stays valid at its vendor until it is revoked there. Needs manager or above in the namespace."
+      description: "Deletes the key here. The steps of the agent then run on the next login that they have, or fail without one. The key stays valid at its vendor until it is revoked there. Needs manager or above in the namespace."
       operationId: "deleteAgentKey"
       tags:
         - "agents"
@@ -23229,8 +23229,51 @@ components:
           description: "Custom actions inherited from base config and available to the current DAG"
           items:
             $ref: "#/components/schemas/InheritedCustomActionHint"
+        inheritedHarness:
+          $ref: "#/components/schemas/InheritedHarnessHint"
       required:
         - inheritedLegacyDefinitions
+
+    InheritedHarnessHint:
+      type: object
+      description: "Agents inherited from base config and available to the current DAG"
+      properties:
+        provider:
+          type: string
+          description: "Default agent, harness.provider of base config"
+        connection:
+          type: string
+          description: "Model connection of the default agent, harness.connection of base config"
+        model:
+          type: string
+          description: "Model of the default agent, harness.model of base config"
+        agents:
+          type: array
+          description: "Registered agents, the entries of harnesses with cli in base config"
+          items:
+            $ref: "#/components/schemas/InheritedAgentHint"
+      required:
+        - agents
+
+    InheritedAgentHint:
+      type: object
+      description: "Registered agent inherited from base config"
+      properties:
+        name:
+          type: string
+          description: "Name that a step sets as its provider"
+        cli:
+          type: string
+          description: "Built-in CLI of the agent"
+        connection:
+          type: string
+          description: "Model connection that is the login of the agent"
+        model:
+          type: string
+          description: "Model of a step that sets none"
+      required:
+        - name
+        - cli
 
     InheritedCustomActionHint:
       type: object
@@ -24660,11 +24703,11 @@ components:
 
     SandboxSignIn:
       type: object
-      description: "An agent CLI that a person can sign in for the agent steps of a namespace that run it without a model connection or its API key"
+      description: "An agent CLI, or a registered agent of one, that a person can sign in for the agent steps of a namespace that run it without a model connection or its API key"
       properties:
         cli:
           type: string
-          description: "Name of the agent CLI, as the provider of a step names it"
+          description: "Name of the agent CLI or registered agent, as the provider of a step names it"
         signedIn:
           type: boolean
           description: "Whether the CLI has a sign-in for the namespace on the host"
@@ -24694,7 +24737,7 @@ components:
       properties:
         cli:
           type: string
-          description: "Name of the agent CLI, as the provider of a step names it"
+          description: "Name of the agent CLI or registered agent, as the provider of a step names it"
         step:
           type: string
           description: "Name of the first step that runs it so"

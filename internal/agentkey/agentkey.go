@@ -11,10 +11,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/dagucloud/dagu/v3/internal/agentcli"
+	"github.com/dagucloud/dagu/v3/internal/ir"
 )
 
 // ErrNotFound reports an agent without a key.
@@ -47,39 +50,42 @@ type Store interface {
 	Delete(ctx context.Context, agent string) error
 }
 
-// New returns the key value of agent, set now. It fails for an agent that
-// takes no key and for a value that the CLI of the agent cannot use. An error
-// never quotes the value.
-func New(agent, value string) (Key, error) {
-	cli, err := cliOf(agent)
-	if err != nil {
-		return Key{}, err
-	}
-	if err := check(cli, value); err != nil {
-		return Key{}, err
-	}
-	return Key{Agent: agent, CLI: cli.Name, Value: value, UpdatedAt: time.Now().UTC()}, nil
-}
-
-// cliOf returns the CLI of agent, which takes a key.
-func cliOf(agent string) (*agentcli.CLI, error) {
-	agents := Agents()
+// New returns the key value of agent, one of agents, set now. It fails for an
+// agent that is none of them and for a value that the CLI of the agent cannot
+// use. An error never quotes the value.
+func New(agents []agentcli.Provider, agent, value string) (Key, error) {
 	names := make([]string, len(agents))
 	for i, known := range agents {
 		if known.Name == agent {
-			return known.CLI, nil
+			if err := check(known.CLI, value); err != nil {
+				return Key{}, err
+			}
+			return Key{Agent: agent, CLI: known.CLI.Name, Value: value, UpdatedAt: time.Now().UTC()}, nil
 		}
 		names[i] = known.Name
 	}
-	return nil, fmt.Errorf("agent %q takes no key; the agents that take one are %s", agent, strings.Join(names, ", "))
+	return Key{}, Unknown(agent, names)
 }
 
-// Agents returns the agents whose key Dagu can keep, sorted by name.
-func Agents() []agentcli.Provider {
+// Unknown returns the error of agent, which is none of names, the agents that
+// take a key.
+func Unknown(agent string, names []string) error {
+	if cli, ok := agentcli.OfAgent(agent); ok && cli.AgentKey != nil && agent != cli.Name {
+		return fmt.Errorf("no agent %q is registered; add it to harnesses in the base config of the namespace, with cli: %s", agent, cli.Name)
+	}
+	return fmt.Errorf("agent %q takes no key; the agents that take one are %s", agent, strings.Join(names, ", "))
+}
+
+// Agents returns the agents of a namespace whose key Dagu can keep, sorted by
+// name: the built-in CLIs, and the entries of defs, the harnesses of its base
+// config.
+func Agents(defs ir.HarnessDefinitions) []agentcli.Provider {
+	names := slices.AppendSeq(agentcli.Names(), maps.Keys(defs))
+	slices.Sort(names)
 	var agents []agentcli.Provider
-	for _, cli := range agentcli.All() {
-		if cli.AgentKey != nil {
-			agents = append(agents, agentcli.Provider{Name: cli.Name, CLI: cli})
+	for _, name := range slices.Compact(names) {
+		if agent := agentcli.Resolve(name, defs); agent.CLI != nil && agent.CLI.AgentKey != nil {
+			agents = append(agents, agent)
 		}
 	}
 	return agents

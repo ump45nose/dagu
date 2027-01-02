@@ -21,6 +21,7 @@ import {
   type components,
 } from '@/api/v1/schema';
 import { connectionHint } from '@/features/dags/components/dag-editor/__tests__/connectionHint';
+import type { InheritedHarness } from '@/features/dags/components/dag-editor/harnesses';
 import type { DagEditOp, EditorConnections } from '../../contracts';
 import { parseDagDoc, parseDagDocLenient, resolveStepNames } from '../../doc';
 import { useEditSession, type EditSession } from '../../useEditSession';
@@ -184,7 +185,7 @@ function dagText(action: string, withBlock: Record<string, unknown>): string {
  * edit goes through an edit session, and the step and the DAG-level keys
  * are parsed back from the text.
  */
-function setup(text: string) {
+function setup(text: string, inheritedHarness?: InheritedHarness) {
   const doc = {
     text,
     ops: [] as DagEditOp[],
@@ -196,7 +197,10 @@ function setup(text: string) {
     const [listed, setListed] = useState(connections);
     doc.setConnections = setListed;
     doc.text = shown;
-    const model = useMemo(() => parseDagDocLenient(shown), [shown]);
+    const model = useMemo(
+      () => parseDagDocLenient(shown, undefined, inheritedHarness),
+      [shown]
+    );
     const names = useMemo(() => resolveStepNames(model), [model]);
     const session = useEditSession({ text: shown, setText: setShown, names });
     doc.session = session;
@@ -679,6 +683,96 @@ describe.skipIf(!realSchema)('Model section', () => {
     });
   });
 
+  // The CLI of the agents, tooled, can run on its own sign-in.
+  describe('a registered agent', () => {
+    const agents: InheritedHarness['agents'] = [
+      {
+        name: 'tooled-api',
+        cli: 'tooled',
+        connection: 'anthropic-main',
+        model: OPUS.id,
+      },
+      { name: 'tooled-work', cli: 'tooled' },
+    ];
+
+    it.each(['agent.run', 'harness.run'])(
+      'gives a step of %s its connection and its model',
+      async (action) => {
+        api.choices.tooled = claudeChoices({ llmConnection: 'stale' });
+        setup(dagText(action, { provider: 'tooled-api', prompt: 'hi' }), {
+          provider: 'tooled-work',
+          connection: 'stale',
+          agents,
+        });
+
+        expect(await picker('Connection')).toHaveTextContent(
+          'Connection of tooled-api (anthropic-main)'
+        );
+        expect(await picker('Model')).toHaveTextContent(
+          `Model of tooled-api (${OPUS.id})`
+        );
+      }
+    );
+
+    it.each(['agent.run', 'harness.run'])(
+      'gives a step of %s on another connection its model',
+      async (action) => {
+        api.choices.tooled = claudeChoices();
+        setup(
+          dagText(action, {
+            provider: 'tooled-api',
+            connection: 'stale',
+            prompt: 'hi',
+          }),
+          { agents }
+        );
+
+        expect(await picker('Model')).toHaveTextContent(
+          `Model of tooled-api (${OPUS.id})`
+        );
+        expect(
+          screen.getByText(`stale does not allow the model ${OPUS.id}.`)
+        ).toBeInTheDocument();
+      }
+    );
+
+    it.each(['agent.run', 'harness.run'])(
+      'never runs a step of %s on the connection of another agent',
+      async (action) => {
+        api.choices.tooled = claudeChoices();
+        setup(
+          [
+            'llm: { connection: anthropic-main }',
+            dagText(action, { provider: 'tooled-work', prompt: 'hi' }),
+          ].join('\n'),
+          { provider: 'tooled', connection: 'anthropic-main', agents }
+        );
+
+        expect(await picker('Connection')).toHaveTextContent(
+          'The login of tooled-work'
+        );
+      }
+    );
+
+    it.each(['agent.run', 'harness.run'])(
+      'is the default of a step of %s without a provider',
+      async (action) => {
+        api.choices.tooled = claudeChoices();
+        setup(dagText(action, { prompt: 'hi' }), {
+          provider: 'tooled-api',
+          agents,
+        });
+
+        expect(
+          screen.getByRole('combobox', { name: 'Agent CLI' })
+        ).toHaveAttribute('placeholder', 'Default agent: tooled-api');
+        expect(await picker('Connection')).toHaveTextContent(
+          'Connection of tooled-api (anthropic-main)'
+        );
+      }
+    );
+  });
+
   it('takes the name as text while the choices fail to load', async () => {
     const { withValue } = setup(
       dagText('agent.run', { provider: 'tooled', prompt: 'hi' })
@@ -753,6 +847,22 @@ describe.skipIf(!realSchema)('Model section', () => {
     expect(
       screen.getByText('stale does not allow the model claude-opus-4-7.')
     ).toBeVisible();
+  });
+
+  it('takes llm.model on the same connection of the harness block', async () => {
+    api.choices.tooled = claudeChoices({
+      llmConnection: 'anthropic-main',
+      llmModel: OPUS.id,
+    });
+    setup(dagText('agent.run', { prompt: 'hi' }), {
+      provider: 'tooled',
+      connection: 'anthropic-main',
+      agents: [],
+    });
+
+    expect(await picker('Model')).toHaveTextContent(
+      `Namespace default model (${OPUS.id})`
+    );
   });
 
   it('reads the choices once for each consumer', async () => {

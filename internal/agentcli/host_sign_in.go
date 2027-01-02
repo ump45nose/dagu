@@ -3,7 +3,10 @@
 
 package agentcli
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // HostSignIn runs the CLI of an agent.run attempt without a model connection
 // on the sign-in that the CLI has on the host (Spec 093 "The own sign-in with
@@ -28,6 +31,9 @@ type HostSignIn struct {
 	Environ func(env []string, workDir, configDir string) ([]string, error)
 }
 
+// FolderVars returns the variables that can name the folder of the sign-in.
+func (s *HostSignIn) FolderVars() []string { return slices.Clone(s.folderEnv) }
+
 // Folder returns the variable of env that tells where the sign-in is, and its
 // value: the folder of the sign-in, or the home directory when the sign-in is
 // where the CLI keeps it by default.
@@ -36,6 +42,16 @@ func (s *HostSignIn) Folder(env []string) (name, folder string) {
 		return name, folder
 	}
 	return homeEnv(), envValue(env, homeEnv())
+}
+
+// Advice tells a person how to sign the CLI in, in the folder that env names
+// for the sign-in, if any.
+func (s *HostSignIn) Advice(env []string) string {
+	where := ""
+	if name, folder := firstEnv(env, s.folderEnv...); folder != "" {
+		where = " with " + name + "=" + folder
+	}
+	return fmt.Sprintf("run `%s`%s as the user that runs Dagu, or set connection", s.Command, where)
 }
 
 // ModelError returns the error of an attempt of provider, the CLI of s, with

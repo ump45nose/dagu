@@ -60,6 +60,6 @@ func init() {
 func providerDescription() string {
 	names := agentcli.Names()
 	last := len(names) - 1
-	return fmt.Sprintf("Harness provider name. Use a built-in CLI provider (%s, or %s) or a custom top-level harnesses entry.",
+	return fmt.Sprintf("Harness provider name. Use a built-in CLI provider (%s, or %s) or a top-level harnesses entry: a registered agent or a custom harness.",
 		strings.Join(names[:last], ", "), names[last])
 }

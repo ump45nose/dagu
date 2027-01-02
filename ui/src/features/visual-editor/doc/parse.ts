@@ -26,6 +26,10 @@ import type {
   TextRange,
   WaitDefaults,
 } from '../contracts';
+import {
+  readHarnesses,
+  type InheritedHarness,
+} from '@/features/dags/components/dag-editor/harnesses';
 import { isRecord } from '../record';
 import { dagValueMerged } from './ops/fields';
 import {
@@ -45,14 +49,16 @@ import { parseAllDocumentsAsServer } from './serverYaml';
  * later documents are counted and never read. Never throws: a failure of the
  * parser gives a model with `ok: false`. `inheritedType` is the type of a DAG
  * whose text has no `type` key: the type of the base config, which the
- * server reports as the type of the built DAG.
+ * server reports as the type of the built DAG. `inheritedHarness` holds the
+ * agents of the base config.
  */
 export function parseDagDoc(
   text: string,
-  inheritedType: DagType = 'graph'
+  inheritedType: DagType = 'graph',
+  inheritedHarness?: InheritedHarness
 ): DagDocModel {
   try {
-    return buildModel(text, inheritedType);
+    return buildModel(text, inheritedType, inheritedHarness);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return modelWithoutSteps(
@@ -74,14 +80,18 @@ export function parseDagDoc(
  */
 export function parseDagDocLenient(
   text: string,
-  inheritedType: DagType = 'graph'
+  inheritedType: DagType = 'graph',
+  inheritedHarness?: InheritedHarness
 ): DagDocModel {
-  const strict = parseDagDoc(text, inheritedType);
+  const strict = parseDagDoc(text, inheritedType, inheritedHarness);
   if (strict.ok) return strict;
   try {
     const salvage = salvageText(text);
     if (salvage) {
-      return buildModel(salvage.padded, inheritedType, { text, salvage });
+      return buildModel(salvage.padded, inheritedType, inheritedHarness, {
+        text,
+        salvage,
+      });
     }
   } catch {
     // The strict result stands.
@@ -97,6 +107,7 @@ interface Original {
 function buildModel(
   source: string,
   inheritedType: DagType,
+  inheritedHarness?: InheritedHarness,
   original?: Original
 ): DagDocModel {
   const text = source;
@@ -154,16 +165,12 @@ function buildModel(
     steps: steps.map((s) => stepView(s, doc, ctx)),
     handlers: handlers.map((s) => stepView(s, doc, ctx)),
   };
-  const defaults = modelDefaultsOf(doc);
+  const defaults = modelDefaultsOf(doc, inheritedHarness);
   if (defaults) model.modelDefaults = defaults;
   const wait = waitDefaultsOf(text);
   if (wait) model.waitDefaults = wait;
   if (original) model.sanitizedText = text;
   return model;
-}
-
-function isNullValue(node: unknown): boolean {
-  return node === null || (isScalar(node) && node.value === null);
 }
 
 function stringAt(map: unknown, key: string): string | undefined {
@@ -172,8 +179,14 @@ function stringAt(map: unknown, key: string): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/** The DAG-level keys that model steps inherit, or none. */
-function modelDefaultsOf(doc: Document): ModelDefaults | undefined {
+/**
+ * The DAG-level keys that model steps inherit, or none, with the agents that
+ * the document takes from inherited, those of its base config.
+ */
+function modelDefaultsOf(
+  doc: Document,
+  inherited?: InheritedHarness
+): ModelDefaults | undefined {
   if (!isMap(doc.contents)) return undefined;
   const defaults: ModelDefaults = {};
   // The block with its aliases resolved, as the loader reads it.
@@ -192,21 +205,27 @@ function modelDefaultsOf(doc: Document): ModelDefaults | undefined {
       block,
     };
   }
-  const harness = doc.contents.get('harness');
-  if (isMap(harness)) {
-    defaults.harness = {
-      provider: stringAt(harness, 'provider'),
-      connection: stringAt(harness, 'connection'),
-      model: stringAt(harness, 'model'),
-    };
+  const definitions = doc.contents.get('harnesses');
+  const harnesses = readHarnesses(
+    isMap(definitions) ? definitions.toJS(doc) : undefined,
+    inherited
+  );
+  if (harnesses.custom.length > 0 || Object.keys(harnesses.agents).length > 0) {
+    defaults.harnesses = harnesses;
   }
-  const harnesses = doc.contents.get('harnesses');
-  if (isMap(harnesses)) {
-    defaults.harnesses = harnesses.items.flatMap((pair) =>
-      isScalar(pair.key) && !isNullValue(pair.value)
-        ? [String(pair.key.value)]
-        : []
-    );
+  const block = doc.contents.get('harness');
+  if (isMap(block) || inherited?.provider) {
+    const provider = stringAt(block, 'provider')?.trim() || inherited?.provider;
+    // A registered agent takes no key of a block for another agent.
+    const base =
+      provider !== inherited?.provider && harnesses.agents[provider ?? '']
+        ? undefined
+        : inherited;
+    defaults.harness = {
+      provider,
+      connection: stringAt(block, 'connection') ?? base?.connection,
+      model: stringAt(block, 'model') ?? base?.model,
+    };
   }
   return Object.keys(defaults).length > 0 ? defaults : undefined;
 }

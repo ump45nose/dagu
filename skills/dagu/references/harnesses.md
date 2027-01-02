@@ -48,7 +48,7 @@ For host subprocess runs, built-in provider adapters resolve binaries through `P
 - Set exactly one of `with.prompt` (inline text) or `with.prompt_files` (a non-empty array of literal paths). Multiline prompt text is preserved. Prompt files are relative to the authored DAG's directory, independent of the step working directory. Local runs keep using that authored directory even when file dependencies use a different working directory. Dagu joins their contents in order with two newlines, then applies the same value substitution as an inline prompt. Missing, unreadable, or empty files fail the step before the provider starts. Combined raw prompt text is limited to 4 MiB including separators. References to step outputs in files require an existing upstream dependency (use `depends`); they do not infer graph edges and fail setup if the producer is unavailable. Legacy dotted references keep their usual JSON environment fallback. Attempt-only outputs of reusable build steps are not allowed; use their declared path outputs instead. Prompt reads cannot escape the authored directory or materialized workspace through symlinks. For distributed execution, declare every file under step-level `dependencies`; the authored DAG directory must be inside the dependency workspace. Absolute paths, traversal, glob patterns, and variable references in paths are not supported.
 - `with.stdin` is optional supplementary input. Each built-in adapter either pipes it to stdin or folds it into the prompt as shown above, on the host and in a container alike.
 - Built-in provider adapters are those of the table above. Non-reserved `with` keys become CLI flags.
-- Custom providers must be declared under top-level `harnesses:`. A non-null custom definition shadows a built-in provider with the same name; deleting the custom definition exposes the built-in again.
+- Registered agents and custom providers are declared under top-level `harnesses:`, in the DAG or in the base config. A non-null definition shadows a built-in provider with the same name; deleting the definition exposes the built-in again.
 - `fallback` is an ordered list of provider configs. Dagu tries the next config only when the previous attempt fails and the run context is still active. Fallback configs cannot contain another `fallback`. A step with `mcp_servers` runs no fallback after a `gateway_unavailable` failure, such as an ACP agent without HTTP MCP support or one that makes no gateway request.
 - `provider` may use value references only if they resolve to a concrete provider string before executor creation. If `${...}` remains unresolved at runtime, the harness fails with an unresolved provider template error.
 - `provider`, `fallback`, `skills`, `mcp_servers`, `chat`, `ask_user`, and `conversation` are harness control keys, and so is `connection` on a CLI with a model adapter, one with protocols in the table of the built-in agent CLIs in `references/steptypes.md`. They are not passed as CLI flags.
@@ -88,10 +88,10 @@ In `harness.run`, `with.chat: true`, `with.ask_user: true`, and `with.conversati
 
 ## How `with` Works
 
-Harness supports built-in provider adapters and named custom harness definitions:
+Harness supports built-in provider adapters, registered agents, and named custom harness definitions:
 
-- `with.provider` selects a built-in provider adapter or a custom `harnesses:` entry
-- top-level `harnesses.<name>` defines a custom CLI or ACP connection
+- `with.provider` selects a built-in provider adapter or a `harnesses:` entry
+- top-level `harnesses.<name>` registers an agent, a built-in CLI with a login of its own, or defines a custom CLI or ACP connection
 
 For CLI provider adapters and local ACP startup, non-reserved `with` keys are passed directly as CLI flags:
 
@@ -103,6 +103,40 @@ For CLI provider adapters and local ACP startup, non-reserved `with` keys are pa
 - Built-in provider adapters also normalize `snake_case` keys to kebab-case flags, so `max_turns` becomes `--max-turns`
 
 Reserved keys are `prompt`, `stdin`, `provider`, `fallback`, `managed`, `skills`, `mcp_servers`, `chat`, `ask_user`, and `conversation`, and `connection` for a provider with a model adapter (one with protocols in the table of the built-in agent CLIs in `references/steptypes.md`).
+
+## Registered Agents
+
+An entry of `harnesses` with `cli` names a built-in CLI and one login of it, so that one DAG can use two accounts of the same CLI. `harness.run`, `agent.run`, and their `fallback` name it in `provider`:
+
+```yaml
+harnesses:
+  claude-work:
+    cli: claude
+    config_dir: ~/.claude-work
+  claude-api:
+    cli: claude
+    connection: anthropic-main
+    model: claude-sonnet-4-6
+
+harness:
+  provider: claude-work        # the default agent, also of agent.run steps without provider
+
+steps:
+  - id: fix
+    action: harness.run
+    with: {prompt: Fix the failing test.}
+  - id: review
+    action: agent.run
+    with: {provider: claude-api, prompt: Review the last release.}
+```
+
+- Name: the name of the CLI, or that name, a hyphen, and more lowercase letters, digits, and hyphens, such as `claude-work`, up to 63 characters. An entry named `claude` sets the defaults of the built-in `claude`. `antigravity`, `cursor`, `grok`, `kiro`, and `omp` take no other name, since Dagu cannot keep a second login of them apart from the one that they have.
+- Keys: `cli` (required), `connection` (a model connection, for a CLI with a model adapter), `config_dir` (`claude` and `codex` only), `model`, and `effort`. Each value is literal. The `connection`, `model`, and `effort` of the step win. A key of a custom harness beside `cli` is an error.
+- Login, the first of: the `connection` of the step or of the entry; a credential that the workflow sets in a variable, such as `ANTHROPIC_API_KEY`, `CODEX_API_KEY`, `COPILOT_GITHUB_TOKEN`, `FACTORY_API_KEY`, or `AMP_API_KEY` (an `agent.run` step of `claude` or `codex` takes no key, only `CLAUDE_CONFIG_DIR` or `CODEX_HOME`); the key that Dagu keeps for the agent (Agent Keys); on the host, the sign-in in `config_dir`, and in a sandbox, the one of `dagu sandbox sign-in claude-work`. An agent never uses the login of another: without one of these, the attempt of `claude-work` fails, and `fallback` runs. Only an agent with the name of its CLI then uses the login that the CLI has. `llm.connection` is no login of a registered agent.
+- `config_dir` is the folder of `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, on each host that runs the step. A person signs in there once, as the user that runs Dagu: `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`, or `CODEX_HOME=~/.codex-work codex login`. `harness.run` also loads the settings in the folder; `agent.run` uses only the login. A container or a sandbox does not see it.
+- An agent such as `claude-work` does not run in a container, where Dagu does not control the login: use `provider: claude` there.
+- A `provider` that is a reference can name a registered agent. One that runs on the `connection` of its entry also needs another step of the DAG that uses this connection.
+- Put the entries in the base config to share them with every DAG of the namespace.
 
 ## Custom Harness Registry
 
@@ -258,6 +292,8 @@ Merge rules:
 - Step-level `with` overlays it
 - Step-level `with.fallback` replaces DAG-level `fallback`
 - Step-level `with.fallback: []` disables inherited fallback
+- A registered agent takes only `fallback` from a `harness:` block whose `provider` is another agent
+- An `agent.run` step without `provider` runs the agent of the block and takes only `connection`, `model`, `effort`, and `fallback` from it, never `args` or another option. With `provider`, it takes nothing from the block
 - New DAGs should use `action: harness.run`. Legacy step-level `type: harness` remains loadable for backward compatibility.
 - A top-level `harness:` config only supplies defaults. It does not set the type of a step that does not name one, so shell `run:` steps can sit alongside harness steps in the same DAG.
 - A step that named its prompt with a bare `command:`, relying on the removed inference, is rejected while loading. Port it to `action: harness.run` with `with.prompt`, and `with.stdin` where it used `script:`.
@@ -284,9 +320,9 @@ steps:
 
 - With `connection`, Dagu passes `model` and `effort` to the CLI itself, points the CLI at a relay of the attempt, and starts it without its stored login, so the CLI never holds the connection's key. The AI Steps section of `references/steptypes.md` lists the protocols and `effort` levels of each CLI.
 - Each adapter removes or replaces only its own CLI's provider, credential, and config variables in the step environment, and gives the CLI a new config folder of the attempt. For example, `claude` removes every `ANTHROPIC_` and `CLAUDE_CODE_` variable but those of telemetry and sets `CLAUDE_CONFIG_DIR`, and `codex` removes every `OPENAI_` and `CODEX_` variable and sets `CODEX_HOME`. Credentials of other providers in the step environment, such as `OPENAI_API_KEY` on a `claude` step, stay visible to the CLI.
-- Another built-in provider fails validation with `adapter_missing`; a local custom `harnesses:` provider gets `connection` as a CLI flag, and a remote ACP provider refuses it. A step whose `provider` is a reference cannot set `connection`.
+- Another built-in provider fails validation with `adapter_missing`; a local custom `harnesses:` provider gets `connection` as a CLI flag, and a remote ACP provider refuses it. A registered agent takes the one of the step, or else of its entry. A step whose `provider` is a reference cannot set `connection`.
 - A step on a connection cannot run in a container or set an option that changes the CLI's provider, endpoint, or credential, such as `cloud: true` for `codex` or `managed: true` and `server` for `opencode` (`option_conflict`). An `opencode` step on a connection runs the one-shot CLI, not a managed session.
-- A harness step takes the DAG's `llm.connection` only when the server sets `ai.require_connections: true`; that setting also refuses an attempt on a CLI's own sign-in, for both `harness.run` and `agent.run`.
+- A harness step of a built-in CLI takes the DAG's `llm.connection` only when the server sets `ai.require_connections: true`; that setting also refuses an attempt on a CLI's own sign-in, for both `harness.run` and `agent.run`.
 
 See the AI Steps section of `references/steptypes.md` for protocols, errors, and `llm.connection`. For a coding agent limited to the tools the step names, use `agent.run` instead.
 
@@ -294,15 +330,17 @@ See the AI Steps section of `references/steptypes.md` for protocols, errors, and
 
 Dagu can keep the key that the vendor of a CLI issues for use without a person, one for each agent of a namespace, and give it to the CLI in every step that runs the agent, on the host, in a sandbox, and on a worker. A person sets it with `dagu agent set-key <name>`; `dagu agent list` tells which agents have one. The YAML of the step does not change, and no key belongs in it.
 
-| Agent | Variable that the CLI gets | Key to create |
+| CLI | Variable that the CLI gets | Key to create |
 |---|---|---|
 | `amp` | `AMP_API_KEY` | An access token from https://ampcode.com/settings/security#access-token |
 | `copilot` | `COPILOT_GITHUB_TOKEN` | A fine-grained GitHub personal access token with the account permission "Copilot Requests"; a classic token (`ghp_`) is refused |
 | `droid` | `FACTORY_API_KEY` | An API key from https://app.factory.ai/settings/api-keys |
 
-- Each attempt uses the first it has of: its `connection`; a credential variable of the CLI that the workflow sets, such as `env: [COPILOT_GITHUB_TOKEN: ...]`; the key of the agent; the login that the CLI finds by itself. For `copilot`, `GH_TOKEN`, `GITHUB_TOKEN`, `COPILOT_PROVIDER_BASE_URL`, and `COPILOT_PROVIDERS_CONFIG` count as such a variable too.
-- No other CLI takes a key, `cursor` and `kiro` included: set the variable of the vendor on the step from a secret. An entry of `harnesses` takes none either, whatever its name.
-- In `agent.run`, only `amp` uses its key; `copilot` and `droid` need a model connection. A step in a container gets no key, and `ai.require_connections: true` refuses a step that would use one.
+- A registered agent of one of these CLIs, such as `copilot-work`, takes a key of its own. Its entry must be in `harnesses` of the base config of the namespace: `set-key` refuses a name that only a DAG file defines.
+- The key comes after a `connection` and a credential variable that the workflow sets, and before the login that the CLI has (Registered Agents has the whole order). For `copilot`, `COPILOT_PROVIDER_BASE_URL` and `COPILOT_PROVIDERS_CONFIG` count as such a variable too. `COPILOT_PROVIDER_API_KEY` and `COPILOT_PROVIDER_BEARER_TOKEN` do not count alone, and `copilot-work` never uses those of the host: set the key of the provider on the step. `GH_TOKEN` and `GITHUB_TOKEN` do not: the key wins over them, and the tools of the agent can use them.
+- A key that the vendor refuses fails the step, which never runs on a login of the host instead. Set the key again with `dagu agent set-key <name>`.
+- No other CLI takes a key, `cursor` and `kiro` included: set the variable of the vendor on the step from a secret. A custom harness takes none either, whatever its name.
+- In `agent.run`, only an agent of `amp` uses its key; one of `copilot` or `droid` needs a model connection. A step in a container gets no key, and `ai.require_connections: true` refuses a step that would use one.
 - The logs mask the key, and only the process of the CLI gets it, but the agent can read it. Give a step that works on untrusted text a model connection instead.
 
 ## MCP Servers

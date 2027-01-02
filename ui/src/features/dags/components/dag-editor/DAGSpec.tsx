@@ -776,8 +776,11 @@ function DAGSpec({
   const [lastGoodLocalActions, setLastGoodLocalActions] = React.useState(
     () => extractLocalCustomDefinitionHints(serverSpec ?? '').actions
   );
+  const inheritedHarness = editorHints?.inheritedHarness;
   const [lastGoodLocalHarnesses, setLastGoodLocalHarnesses] = React.useState(
-    () => extractLocalCustomDefinitionHints(serverSpec ?? '').harnesses
+    () =>
+      extractLocalCustomDefinitionHints(serverSpec ?? '', inheritedHarness)
+        .harnesses
   );
 
   const parsedInheritedLegacyDefinitions = React.useMemo(
@@ -796,8 +799,12 @@ function DAGSpec({
   );
 
   const parsedLocalDefinitions = React.useMemo(
-    () => extractLocalCustomDefinitionHints(currentValue ?? serverSpec ?? ''),
-    [currentValue, serverSpec]
+    () =>
+      extractLocalCustomDefinitionHints(
+        currentValue ?? serverSpec ?? '',
+        inheritedHarness
+      ),
+    [currentValue, serverSpec, inheritedHarness]
   );
 
   useEffect(() => {
@@ -2456,7 +2463,7 @@ function DAGSpec({
                             ) : undefined
                           }
                           customActions={visualCustomActions}
-                          harnesses={effectiveLocalHarnesses}
+                          inheritedHarness={inheritedHarness}
                           connections={editorConnections}
                           yamlEditorRef={yamlEditorRef}
                           yamlVisible={sectionOpen}
@@ -2556,6 +2563,7 @@ function DAGSpec({
                         }
                         revertable={childChanged}
                         customActions={visualCustomActions}
+                        inheritedHarness={inheritedHarness}
                         workflowPanel={
                           preview.dag ? (
                             <WorkflowPanel
