@@ -75,16 +75,25 @@ func cloneStatusForStaleRunRepair(status *ir.DAGRunStatus) *ir.DAGRunStatus {
 	if len(status.Nodes) > 0 {
 		cloned.Nodes = make([]*ir.Node, 0, len(status.Nodes))
 		for _, node := range status.Nodes {
-			if node == nil {
-				cloned.Nodes = append(cloned.Nodes, nil)
-				continue
-			}
-			nodeCopy := *node
-			cloned.Nodes = append(cloned.Nodes, &nodeCopy)
+			cloned.Nodes = append(cloned.Nodes, cloneNodeForStaleRunRepair(node))
 		}
 	}
+	cloned.OnInit = cloneNodeForStaleRunRepair(status.OnInit)
+	cloned.OnExit = cloneNodeForStaleRunRepair(status.OnExit)
+	cloned.OnSuccess = cloneNodeForStaleRunRepair(status.OnSuccess)
+	cloned.OnFailure = cloneNodeForStaleRunRepair(status.OnFailure)
+	cloned.OnAbort = cloneNodeForStaleRunRepair(status.OnAbort)
+	cloned.OnWait = cloneNodeForStaleRunRepair(status.OnWait)
 
 	return &cloned
+}
+
+func cloneNodeForStaleRunRepair(node *ir.Node) *ir.Node {
+	if node == nil {
+		return nil
+	}
+	nodeCopy := *node
+	return &nodeCopy
 }
 
 func markActiveStatusFailed(status *ir.DAGRunStatus, reason string, finishedAt time.Time) {
@@ -98,6 +107,30 @@ func markActiveStatusFailed(status *ir.DAGRunStatus, reason string, finishedAt t
 	status.Error = reason
 
 	status.Nodes = FailUnfinishedSteps(status.Nodes, reason, finishedAtFormatted)
+	status.OnInit = failUnfinishedHandler(status.OnInit, reason, finishedAtFormatted)
+	status.OnExit = failUnfinishedHandler(status.OnExit, reason, finishedAtFormatted)
+	status.OnSuccess = failUnfinishedHandler(status.OnSuccess, reason, finishedAtFormatted)
+	status.OnFailure = failUnfinishedHandler(status.OnFailure, reason, finishedAtFormatted)
+	status.OnAbort = failUnfinishedHandler(status.OnAbort, reason, finishedAtFormatted)
+	status.OnWait = failUnfinishedHandler(status.OnWait, reason, finishedAtFormatted)
+}
+
+// failUnfinishedHandler ends a handler that a run left unfinished, for the same
+// reason its steps do. Like a step on hold it is aborted and keeps its hold,
+// and one that never started stays as it is. The node is replaced, since other
+// readers may share it.
+func failUnfinishedHandler(node *ir.Node, reason, finishedAt string) *ir.Node {
+	if node == nil || node.Status.IsDone() || node.Status == ir.NodeNotStarted {
+		return node
+	}
+	end := *node
+	end.WaitingFor = nil
+	if node.Hold != nil {
+		end.Status = ir.NodeAborted
+		return &end
+	}
+	end.Status, end.Error, end.FinishedAt = ir.NodeFailed, reason, finishedAt
+	return &end
 }
 
 // FailUnfinishedSteps returns nodes, the steps of a run that something else than the

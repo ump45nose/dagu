@@ -108,3 +108,53 @@ func TestRetryAfterCrashStartsQueuedCall(t *testing.T) {
 func staleLocalRunErrorText() string {
 	return "process terminated unexpectedly - stale local process detected"
 }
+
+// A handler stays running in the status of a run whose process died. Repair
+// then ends it as it ends the steps, also on a copy, and clears what it waited
+// for.
+func TestRepairStaleLocalRunEndsUnfinishedHandlers(t *testing.T) {
+	t.Parallel()
+
+	wait := &ir.StepWait{Kind: ir.WaitService, Target: "127.0.0.1:9", Reason: "connection refused", Since: stringutil.FormatTime(time.Now())}
+	sharedStatus := &ir.DAGRunStatus{
+		Name:      "test",
+		DAGRunID:  "run-1",
+		AttemptID: "attempt-1",
+		Status:    ir.Running,
+		OnInit:    &ir.Node{Step: ir.Step{Name: "init"}, Status: ir.NodeRunning, WaitingFor: wait},
+		OnExit:    &ir.Node{Step: ir.Step{Name: "exit"}, Status: ir.NodeRunning},
+		OnSuccess: &ir.Node{Step: ir.Step{Name: "success"}, Status: ir.NodeOnHold, Hold: &ir.StepHold{By: "alice"}},
+		OnFailure: &ir.Node{Step: ir.Step{Name: "failure"}, Status: ir.NodeNotStarted},
+		OnAbort:   &ir.Node{Step: ir.Step{Name: "abort"}, Status: ir.NodeSucceeded},
+		OnWait:    &ir.Node{Step: ir.Step{Name: "wait"}, Status: ir.NodeWaiting, WaitingFor: wait},
+	}
+
+	attempt := &testutil.MockAttempt{Status: sharedStatus}
+	attempt.On("Open", mock.Anything).Return(nil).Once()
+	attempt.On("Write", mock.Anything, mock.Anything).Return(nil).Once()
+	attempt.On("Close", mock.Anything).Return(nil).Once()
+
+	repaired, _, err := runtime.RepairStaleLocalRun(t.Context(), attempt, &ir.DAG{})
+	require.NoError(t, err)
+
+	require.NotSame(t, sharedStatus.OnInit, repaired.OnInit)
+	require.Equal(t, ir.NodeRunning, sharedStatus.OnInit.Status, "the status read is not changed")
+	require.NotNil(t, sharedStatus.OnInit.WaitingFor)
+
+	require.Equal(t, ir.NodeFailed, repaired.OnInit.Status)
+	require.Equal(t, staleLocalRunErrorText(), repaired.OnInit.Error)
+	require.NotEmpty(t, repaired.OnInit.FinishedAt)
+	require.Nil(t, repaired.OnInit.WaitingFor, "a handler that ended does not keep what it waited for")
+
+	require.Equal(t, ir.NodeFailed, repaired.OnExit.Status)
+	require.Equal(t, staleLocalRunErrorText(), repaired.OnExit.Error)
+	require.Equal(t, ir.NodeAborted, repaired.OnSuccess.Status, "a handler on hold never started")
+	require.Equal(t, &ir.StepHold{By: "alice"}, repaired.OnSuccess.Hold)
+	require.Equal(t, ir.NodeNotStarted, repaired.OnFailure.Status, "a handler that never started stays as it is")
+	require.Equal(t, ir.NodeSucceeded, repaired.OnAbort.Status)
+	require.Equal(t, ir.NodeFailed, repaired.OnWait.Status)
+	require.Equal(t, staleLocalRunErrorText(), repaired.OnWait.Error)
+	require.Nil(t, repaired.OnWait.WaitingFor, "a handler that ended does not keep what it waited for")
+
+	attempt.AssertExpectations(t)
+}
