@@ -43,11 +43,16 @@ const (
 )
 
 var (
-	// jsonOptions are options of agent CLIs that replace the text of the
-	// reply on stdout with a JSON form of the CLI.
-	jsonOptions = []string{"json", "json-schema", "output-schema"}
-	// jsonFormats are the values that do so in an option such as
-	// --output-format.
+	// jsonOptions are the options of agent CLIs that replace the text of
+	// the reply on stdout with a JSON form of the CLI, in lower case with
+	// no "-" or "_".
+	jsonOptions = []string{"json", "jsonschema", "outputschema"}
+	// formatOptions are the options whose value chooses the form of the
+	// stdout of the CLI, in lower case with no "-" or "_". Only they get
+	// a JSON value: any other value, such as a provider whose name is
+	// json, leaves the text of the reply as it is.
+	formatOptions = []string{"format", "outputformat"}
+	// jsonFormats are the values of formatOptions that choose JSON.
 	jsonFormats = []string{"json", "jsonl", "stream-json"}
 )
 
@@ -88,10 +93,7 @@ func (cfg providerConfig) writesJSON() bool {
 		if value == false {
 			continue
 		}
-		if slices.Contains(jsonOptions, strings.ReplaceAll(key, "_", "-")) {
-			return true
-		}
-		if text, ok := value.(string); ok && slices.Contains(jsonFormats, text) {
+		if flagWritesJSON(key, value) {
 			return true
 		}
 	}
@@ -100,14 +102,63 @@ func (cfg providerConfig) writesJSON() bool {
 	if cfg.definition != nil {
 		args = slices.Concat(cfg.definition.PrefixArgs, args)
 	}
-	return slices.ContainsFunc(args, func(arg string) bool {
-		option := strings.TrimLeft(arg, "-")
-		name, value, _ := strings.Cut(option, "=")
-		isOption := option != arg
-		return isOption && slices.Contains(jsonOptions, name) ||
-			isOption && slices.Contains(jsonFormats, value) ||
-			!isOption && slices.Contains(jsonFormats, arg)
-	})
+	return argsWriteJSON(args)
+}
+
+// flagWritesJSON reports whether key with value, a key and value of an
+// attempt, makes its CLI write JSON of its own form. A key that carries its
+// value after an "=", as output-format=json, is checked by that value.
+func flagWritesJSON(key string, value any) bool {
+	option, inline, hasInline := strings.Cut(strings.TrimLeft(strings.TrimSpace(key), "-"), "=")
+	name := optionName(option)
+	if slices.Contains(jsonOptions, name) {
+		return true
+	}
+	if !slices.Contains(formatOptions, name) {
+		return false
+	}
+	if hasInline {
+		return slices.Contains(jsonFormats, inline)
+	}
+	text, ok := value.(string)
+	return ok && slices.Contains(jsonFormats, text)
+}
+
+// argsWriteJSON reports whether args hold an option that makes a CLI write
+// JSON of its own form. A bare value does not: it is no option, and only the
+// value of a format option is a format.
+func argsWriteJSON(args []string) bool {
+	for i := range args {
+		arg := args[i]
+		if arg == "--" {
+			break
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			continue
+		}
+		option, value, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		name := optionName(option)
+		if slices.Contains(jsonOptions, name) {
+			return true
+		}
+		if !slices.Contains(formatOptions, name) {
+			continue
+		}
+		if hasValue {
+			if slices.Contains(jsonFormats, value) {
+				return true
+			}
+		} else if i+1 < len(args) && slices.Contains(jsonFormats, args[i+1]) {
+			return true
+		}
+	}
+	return false
+}
+
+// optionName returns the name of the option that option names, in lower case
+// with no "-" or "_".
+func optionName(option string) string {
+	return strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(option))
 }
 
 // prompt returns task with the format of the reply after it.

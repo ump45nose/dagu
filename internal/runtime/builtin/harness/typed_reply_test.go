@@ -161,3 +161,81 @@ func TestWritesJSONWithArgs(t *testing.T) {
 		})
 	}
 }
+
+// A provider whose name is the name of a format value, or any other string
+// value that is no format, leaves the typed reply on: the format is the value
+// of a format option, and no other.
+func TestWritesJSONFormatOptions(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		cfg  providerConfig
+		want bool
+	}{
+		"ProviderNamedJSON": {providerConfig{name: "json", flags: map[string]any{"provider": "json"}}, false},
+		"ModelNamedJSON":    {providerConfig{flags: map[string]any{"model": "json"}}, false},
+		"NamedJSON":         {providerConfig{flags: map[string]any{"json": true}}, true},
+		"JSONSchema":        {providerConfig{flags: map[string]any{"json_schema": true}}, true},
+		"OutputFormat":      {providerConfig{flags: map[string]any{"output-format": "json"}}, true},
+		"OutputFormatEqual": {providerConfig{flags: map[string]any{"output-format=json": true}}, true},
+		"InlineFlagOff":     {providerConfig{flags: map[string]any{"output-format=json": false}}, false},
+		"FormatJSON":        {providerConfig{flags: map[string]any{"format": "json"}}, true},
+		"OtherNamedJSON":    {providerConfig{flags: map[string]any{"input-format": "json"}}, false},
+		"ArgsProvider":      {providerConfig{args: []string{"json"}}, false},
+		"ArgsFormat":        {providerConfig{args: []string{"--output-format", "json"}}, true},
+		"ArgsFormatEquals":  {providerConfig{args: []string{"--output-format=stream-json"}}, true},
+		"ArgsNamedJSON":     {providerConfig{args: []string{"--json"}}, true},
+		"ArgsJSONSchema":    {providerConfig{args: []string{"--json-schema", "{}"}}, true},
+		"ArgsOtherFormat":   {providerConfig{args: []string{"--input-format", "json"}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, tc.cfg.writesJSON())
+		})
+	}
+}
+
+// A provider named json still gets the schema with its task and a correction
+// of a reply that is not bare JSON (Spec 067, "Typed reply"). The fence is
+// allowed, so the reply is read as JSON by Dagu.
+func TestTypedReplyProviderNamedJSON(t *testing.T) {
+	t.Parallel()
+	if goruntime.GOOS == "windows" {
+		t.Skip("Skipping shell-based test on Windows")
+	}
+	agent := "#!/bin/sh\n" +
+		"cd \"$(dirname \"$0\")\" || exit 1\n" +
+		"printf '%s' \"$1\" > prompt\n" +
+		"printf '```json\\n{\"verdict\":\"ok\"}\\n```\\n'\n"
+	binary := writeHarnessTestBinary(t, "sample-cli", agent)
+	dag := &ir.DAG{
+		Name:       "typed-reply-json",
+		WorkingDir: t.TempDir(),
+		Harnesses: ir.HarnessDefinitions{"json": {
+			Binary: binary, PromptMode: ir.HarnessPromptModeArg, FlagStyle: ir.HarnessFlagStyleGNULong,
+		}},
+	}
+	step := ir.Step{
+		Name:     "review",
+		Commands: []ir.CommandEntry{{Command: "Review the patch."}},
+		ExecutorConfig: ir.ExecutorConfig{
+			Type:   "harness",
+			Config: map[string]any{"provider": "json"},
+		},
+		OutputSchema: map[string]any{
+			"type": "object", "properties": map[string]any{"verdict": map[string]any{"type": "string"}},
+			"required": []any{"verdict"},
+		},
+	}
+	ctx := newHarnessTestContext(t, dag, step)
+	exec, err := newHarness(ctx, step)
+	require.NoError(t, err)
+	var stdout, stderr strings.Builder
+	exec.SetStdout(&stdout)
+	exec.SetStderr(&stderr)
+	require.NoError(t, exec.Run(ctx))
+	assert.Equal(t, "{\"verdict\":\"ok\"}\n", stdout.String())
+	prompt, err := os.ReadFile(filepath.Join(filepath.Dir(binary), "prompt"))
+	require.NoError(t, err)
+	assert.Contains(t, string(prompt), "## Reply Format")
+	assert.Contains(t, string(prompt), `"verdict"`)
+}
