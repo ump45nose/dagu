@@ -124,7 +124,8 @@ function answer(
 // sandboxes of each by ID, or the error of the read of them. missing is
 // what the host of the server lacks, and workersError why the hosts of
 // some workers are missing. signIns are the sign-ins of each host by ID,
-// none by default, which mutateSignIns reads again.
+// none by default, which mutateSignIns reads again. The returned mock gets
+// the path and the host of each other read that the page does again.
 function answerHosts(
   hosts: SandboxHost[],
   lists: Record<string, Sandbox[] | { code: string; message: string }>,
@@ -133,12 +134,17 @@ function answerHosts(
   signIns: Record<string, SandboxSignIn[]> = {},
   mutateSignIns = vi.fn()
 ) {
-  const mutate = vi.fn(async () => undefined);
+  const readAgain = vi.fn();
   useQueryMock.mockImplementation(
     (
       path: string,
       request: { params: { query: { host?: string } } } | null
     ) => {
+      const host = request?.params.query.host ?? 'server';
+      const mutate = React.useCallback(
+        async () => readAgain(path, host),
+        [path, host]
+      );
       if (path === '/sandboxes/hosts') {
         return { data: { hosts, workersError }, mutate };
       }
@@ -148,19 +154,18 @@ function answerHosts(
         return { data: hostSettings, mutate: mutateSettings };
       }
       if (path === '/sandboxes/sign-ins') {
-        const host = request.params.query.host ?? 'server';
         return {
           data: { signIns: signIns[host] ?? [] },
           mutate: mutateSignIns,
         };
       }
-      const read = lists[request.params.query.host ?? 'server'];
+      const read = lists[host];
       return Array.isArray(read)
         ? { data: { sandboxes: read }, mutate }
         : { error: read, mutate };
     }
   );
-  return mutate;
+  return readAgain;
 }
 
 function host(id: string, overrides: Partial<SandboxHost> = {}): SandboxHost {
@@ -265,9 +270,11 @@ describe('SandboxesPage', () => {
     ]);
     renderPage();
 
-    expect(useQueryMock).toHaveBeenCalledWith('/sandboxes', {
-      params: { query: { remoteNode: 'local' } },
-    });
+    expect(useQueryMock).toHaveBeenCalledWith(
+      '/sandboxes',
+      { params: { query: { remoteNode: 'local' } } },
+      undefined
+    );
     const row = screen.getByText('dev').closest('tr') as HTMLElement;
     expect(within(row).getByRole('link', { name: 'dev' })).toHaveAttribute(
       'href',
@@ -1042,21 +1049,39 @@ describe('SandboxesPage', () => {
   });
 
   // The page and the rows of the server's host show the same list, which
-  // only one of them reads again.
-  it('reads the list of a host once at a time while a sandbox stops', async () => {
-    vi.useFakeTimers();
-    try {
-      const mutate = answerHosts([SERVER_HOST, host('gpu-1')], {
-        server: [sandbox('dev', { state: SandboxState.stopping })],
-        'gpu-1': [sandbox('train')],
-      });
-      renderPage();
+  // only the page reads again.
+  it.each(['server', 'gpu-1'])(
+    'reads only the list of %s again while a sandbox stops there, once at a time',
+    async (stopping) => {
+      vi.useFakeTimers();
+      try {
+        const lists = { server: [sandbox('dev')], 'gpu-1': [sandbox('dev')] };
+        const readAgain = answerHosts([SERVER_HOST, host('gpu-1')], {
+          ...lists,
+          [stopping]: [sandbox('dev', { state: SandboxState.stopping })],
+        });
+        renderPage();
 
-      await act(() => vi.advanceTimersByTimeAsync(5_000));
-      expect(mutate).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
+        await act(() => vi.advanceTimersByTimeAsync(5_000));
+        expect(readAgain.mock.calls).toEqual([['/sandboxes', stopping]]);
+      } finally {
+        vi.useRealTimers();
+      }
     }
+  );
+
+  it('reads the list of each host again once at a refresh', async () => {
+    const readAgain = answerHosts([SERVER_HOST, host('gpu-1')], {
+      server: [],
+      'gpu-1': [],
+    });
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    const lists = readAgain.mock.calls.filter(
+      ([path]) => path === '/sandboxes'
+    );
+    expect(lists.map(([, host]) => host).sort()).toEqual(['gpu-1', 'server']);
   });
 
   // The server takes a worker that stopped for connected until its
@@ -1170,7 +1195,7 @@ describe('SandboxesPage', () => {
         query: { remoteNode: 'local', host: 'gpu-1' },
       },
     });
-    expect(mutate).toHaveBeenCalled();
+    expect(mutate).toHaveBeenCalledWith('/sandboxes', 'gpu-1');
   });
 
   // The hosts of the workers that a coordinator holds are missing while it

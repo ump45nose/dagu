@@ -73,7 +73,6 @@ import {
   targetOf,
   useCreateSandbox,
   useSandboxes,
-  useStoppingReads,
 } from './paths';
 import { type PendingAction, SandboxActionDialog } from './SandboxActionDialog';
 import { SignIns } from './SignIns';
@@ -131,9 +130,7 @@ export default function SandboxesPage(): React.ReactElement {
   }, [setTitle, t]);
 
   const query = { params: { query: { remoteNode } } };
-  const list = useQuery('/sandboxes', query);
-  // While workers have hosts too, the rows of each host read its list again.
-  useStoppingReads(list, workers.length === 0);
+  const list = useSandboxes(query);
   const check = useQuery('/sandboxes/check', query);
   const sandboxes = (list.data?.sandboxes ?? []).filter((sandbox) =>
     isSandboxIn(sandbox, selected)
@@ -381,10 +378,12 @@ type RowsProps = {
 
 /**
  * The rows of the sandboxes of host, under a row that names the host. They
- * read the sandboxes when they mount and each time reads counts up, and
- * say so when the worker of the host does not answer. A host whose workers
- * are not connected is not asked. A retry calls onRetry too, which reads the
- * hosts again: a worker that did not answer may be gone by then.
+ * read the sandboxes when they mount, and say so when the worker of the host
+ * does not answer. They read those of a worker again each time reads counts
+ * up and while one of them stops; the page does both for the server's. A
+ * host whose workers are not connected is not asked. A retry calls onRetry
+ * too, which reads the hosts again: a worker that did not answer may be gone
+ * by then.
  */
 function HostRows({
   host,
@@ -406,7 +405,8 @@ function HostRows({
     host.connected
       ? { params: { query: sandboxesQuery(props.remoteNode, id) } }
       : null,
-    WORKER_HOST_READ
+    WORKER_HOST_READ,
+    !host.server
   );
   const sandboxes = (list.data?.sandboxes ?? []).filter((sandbox) =>
     isSandboxIn(sandbox, selected)
@@ -423,9 +423,9 @@ function HostRows({
   React.useEffect(() => {
     if (reads === readsSeen.current) return;
     readsSeen.current = reads;
-    void mutate();
+    if (!host.server) void mutate();
     void readSettings();
-  }, [reads, mutate, readSettings]);
+  }, [reads, host.server, mutate, readSettings]);
   let body: React.ReactNode;
   if (!host.connected) {
     body = <NoteRow>{ts('No worker of this host is connected.')}</NoteRow>;

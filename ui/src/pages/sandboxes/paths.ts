@@ -97,31 +97,17 @@ const STOPPING_READ_MS = 5000;
 
 /**
  * Reads the sandboxes as useQuery does with init and config, and again
- * while one of them stops, as useStoppingReads does.
+ * every few seconds while one of them stops and the tab is visible, until
+ * none does. A read that fails keeps the last list, and the next read
+ * follows as after one that succeeded. pollWhileStopping is false where
+ * another component does this for the same list.
  */
 export function useSandboxes(
   init: { params: { query: { remoteNode: string; host?: string } } } | null,
-  config?: typeof WORKER_HOST_READ
+  config?: typeof WORKER_HOST_READ,
+  pollWhileStopping = true
 ) {
   const list = useQuery('/sandboxes', init, config);
-  useStoppingReads(list);
-  return list;
-}
-
-/**
- * Reads a list of sandboxes again every few seconds while one of them stops
- * and the tab is visible, until none does. A read that fails keeps the last
- * list, and the next read follows as after one that succeeded. Each call
- * sends its own reads, so of several that share a list, all but one are
- * disabled.
- */
-export function useStoppingReads(
-  list: {
-    data?: components['schemas']['SandboxesResponse'];
-    mutate: () => Promise<unknown>;
-  },
-  enabled = true
-): void {
   const visible = usePageVisible();
   const stopping =
     list.data?.sandboxes.some(
@@ -131,7 +117,7 @@ export function useStoppingReads(
   // Not the refreshInterval of SWR, which reads nothing more once a read
   // failed until another read succeeds.
   React.useEffect(() => {
-    if (!enabled || !stopping || !visible) return;
+    if (!pollWhileStopping || !stopping || !visible) return;
     let timer: ReturnType<typeof setTimeout>;
     let live = true;
     const next = () => {
@@ -146,7 +132,8 @@ export function useStoppingReads(
       live = false;
       clearTimeout(timer);
     };
-  }, [enabled, stopping, visible, mutate]);
+  }, [pollWhileStopping, stopping, visible, mutate]);
+  return list;
 }
 
 /**
