@@ -167,6 +167,9 @@ vi.mock('../../../step/StepForeach', async (importOriginal) => ({
 vi.mock('../../../nodes/NodeOutput', async () => ({
   NodeOutput: (await import('./leafStubs')).leaf('nodeOutput'),
 }));
+vi.mock('../../../nodes/SubRunOutput', async () => ({
+  SubRunOutput: (await import('./leafStubs')).leaf('subRunOutput'),
+}));
 
 let server: FakeServer;
 const location = { search: '' };
@@ -255,10 +258,13 @@ function SwitchStream() {
 }
 
 /** Names the step whose log shows, or none for the log of the run. */
-function ShowLog({ step }: { step: string | null }) {
+function ShowLog({ step, stream }: { step: string | null; stream?: 'stdout' }) {
   const [, setUrl] = useWorkspaceUrl();
   return (
-    <button type="button" onClick={() => setUrl({ step }, { replace: true })}>
+    <button
+      type="button"
+      onClick={() => setUrl({ step, stream }, { replace: true })}
+    >
       show log
     </button>
   );
@@ -1003,12 +1009,25 @@ describe('dock tab bodies', () => {
 
     // An empty pane between two logs would show as a flicker.
     it.each([
-      ['another step', 'b', 'stepRun', '/steps/{stepName}/log'],
-      ['the run', null, 'executionLog', '/log'],
-    ])(
+      ['another step', 'b', undefined, 'stepRun', '/steps/{stepName}/log'],
+      // Such a step opens on its own log when the link names a stream.
+      ['a dag.run step', 'c', 'stdout', 'stepRun', '/steps/{stepName}/log'],
+      ['the run', null, undefined, 'executionLog', '/log'],
+    ] as const)(
       'keeps the log shown until the log of %s is read',
-      async (_name, step, leaf, path) => {
-        setLatest(run('run-1', [node('a'), node('b')]));
+      async (_name, step, stream, leaf, path) => {
+        // A run with child runs opens on their output, which has no log to read.
+        const called = node('c', NodeStatus.Success, {
+          step: { executorConfig: { type: 'dag' } },
+          subRuns: [{ dagRunId: 'child-1', dagName: 'report' }],
+        });
+        setLatest(
+          run('run-1', [
+            node('a'),
+            node('b'),
+            ...(step === 'c' ? [called] : []),
+          ])
+        );
         let read = () => {};
         const answer = h.GET.getMockImplementation()!;
         h.GET.mockImplementation((route: string, init: unknown) =>
@@ -1020,7 +1039,7 @@ describe('dock tab bodies', () => {
         );
         renderAt(
           <>
-            <ShowLog step={step} />
+            <ShowLog step={step} stream={stream} />
             <Body tab="log" />
           </>,
           `/dags/${FILE_NAME}?step=a`
@@ -1085,6 +1104,24 @@ describe('dock tab bodies', () => {
         expect(propsOf('stepRun').target).toMatchObject({ stream: 'stderr' });
         expect(leaves.mounts.stepRun).toBe(1);
       });
+    });
+
+    it('opens a dag.run step on its child run, with its log a click away', async () => {
+      setLatest(
+        run('run-1', [
+          node('report', NodeStatus.Success, {
+            step: { executorConfig: { type: 'dag' } },
+            subRuns: [{ dagRunId: 'child-1', dagName: 'report' }],
+          }),
+        ])
+      );
+      await renderBody('log', `/dags/${FILE_NAME}?step=report`);
+      expect(screen.getByTestId('leaf-subRunOutput')).toBeInTheDocument();
+      expect(screen.queryByTestId('leaf-stepRun')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Step summary' }));
+      expect(propsOf('stepRun').target).toMatchObject({ step: 'report' });
+      expect(screen.queryByTestId('leaf-subRunOutput')).not.toBeInTheDocument();
     });
 
     // The step log has no error text: the banner above it gives the reason.

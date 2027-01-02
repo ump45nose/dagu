@@ -6,10 +6,10 @@ import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
 import { isRunActive } from '@/features/visual-editor/run/stepRunInfo';
 import { useI18n } from '@/i18n/I18nProvider';
 import { cn } from '@/lib/utils';
-import { hasNodeRuns, stepsWithLog } from '../data/runFacts';
+import { hasChildRuns, startsChildRuns, stepsWithLog } from '../data/runFacts';
 import type { ApiDAGRunDetails, ApiNode } from '../data/types';
 import type { StepRunTarget } from '../step/StepRunView';
-import { NodeOutput } from './NodeOutput';
+import { ChildRunsOutput } from './ChildRunsOutput';
 import { holdOnUse, useShownStep } from './shownStep';
 import { StepPicker } from './StepPicker';
 import { StepTail } from './StepTail';
@@ -17,8 +17,8 @@ import { StepTail } from './StepTail';
 type View = 'output' | 'log';
 
 /**
- * The log of a run, or the output of one of its steps. A run with nodes opens
- * on the output, since its log has none of what ran on the hosts, and any
+ * The log of a run, or the output of one of its steps. A run with child runs
+ * opens on the output, since its log has nothing that they printed, and any
  * other run on the log.
  */
 export function RunCommandOutput({
@@ -31,7 +31,7 @@ export function RunCommandOutput({
 }) {
   const { ts } = useI18n();
   const [chosen, setChosen] = useState<View>();
-  const view = chosen ?? (hasNodeRuns(details) ? 'output' : 'log');
+  const view = chosen ?? (hasChildRuns(details) ? 'output' : 'log');
   const steps = stepsWithLog(details);
   const { step, pick, hold } = useShownStep(steps);
   return (
@@ -42,7 +42,7 @@ export function RunCommandOutput({
       log={children}
       picker={step && <StepPicker steps={steps} step={step} onPick={pick} />}
       outputKey={step?.step.name}
-      // The first step with nodes can start while the reader is in the log.
+      // The first child run can start while the reader is in the log.
       onUse={() => {
         setChosen(view);
         if (view === 'output') hold();
@@ -56,8 +56,8 @@ export function RunCommandOutput({
                 : 'No output recorded.'
             )}
           </p>
-        ) : step.nodeRuns ? (
-          <NodeOutput details={details} step={step} />
+        ) : startsChildRuns(step) ? (
+          <ChildRunsOutput details={details} step={step} />
         ) : (
           <StepTail details={details} step={step} />
         )
@@ -67,8 +67,8 @@ export function RunCommandOutput({
 }
 
 /**
- * The output of the hosts of a step with nodes, or the step's own log, which
- * sums them up. A link that names a stream opens the log.
+ * The output of the child runs of a step, or the step's own log, which sums
+ * them up. A link that names a stream opens the log.
  */
 export function StepCommandOutput({
   details,
@@ -96,7 +96,7 @@ export function StepCommandOutput({
       onViewChange={setView}
       logLabel={ts('Step summary')}
       log={children}
-      output={<NodeOutput details={details} step={step} />}
+      output={<ChildRunsOutput details={details} step={step} />}
       className="px-3 pt-1.5"
     />
   );

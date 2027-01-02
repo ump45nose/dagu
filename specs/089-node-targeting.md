@@ -548,9 +548,12 @@ it shows the output of each node that ran:
 - A node picked, or an output scrolled or clicked, stays shown, also when its node leaves the list.
 - Up to four nodes can be shown next to each other to compare them.
 - When the child run of a node has several steps, a step can be chosen for that node.
+- When such a step started child runs of its own, it shows its log, and leads to their output, which opens in the same
+  place. A path above it leads back.
 
-The tab opens on Command output when the run has a step with `nodes`, and on the scheduler log otherwise. A step with
-`nodes` opens on the output of its nodes, and its own log is under Step summary.
+The tab opens on Command output when the run has a step with `nodes` or a `dag.run` step that started child runs, and on
+the scheduler log otherwise. A step with `nodes` opens on the output of its nodes, and its own log is under Step
+summary. [Spec 018](018-parallel-and-foreach.md#viewing-child-runs) has the view of a `dag.run` step.
 
 A node has one of these statuses:
 

@@ -89,6 +89,31 @@ export function hasNodeRuns(details: ApiDAGRunDetails): boolean {
   return stepsWithNodeRuns(details).length > 0;
 }
 
+// The types of a dag.run step. dag.enqueue does not wait for its child runs,
+// and a chat or an agent, which starts some as tools, has output of its own.
+const DAG_RUN_TYPES: ReadonlySet<string | undefined> = new Set([
+  'dag',
+  'subworkflow',
+  'parallel',
+]);
+
+/**
+ * Whether the step leaves its work to child runs, whose output is then the
+ * output of the step: a step with nodes or a dag.run step.
+ */
+export function startsChildRuns(node: ApiNode): boolean {
+  return (
+    node.nodeRuns !== undefined ||
+    (DAG_RUN_TYPES.has(node.step.executorConfig?.type) &&
+      !!node.subRuns?.length)
+  );
+}
+
+/** Whether the run has a step that started child runs to do its work. */
+export function hasChildRuns(details: ApiDAGRunDetails): boolean {
+  return [...nodesByStep(details).values()].some(startsChildRuns);
+}
+
 /** Whether the agent session of the node waits for an answer or is unavailable. */
 export function isAgentWaiting(node: ApiNode): boolean {
   const state = node.agentSession?.state;

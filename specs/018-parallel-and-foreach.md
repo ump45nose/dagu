@@ -11,6 +11,7 @@ This spec defines:
 - where the items come from, and how steps and child runs read them
 - how many items run at the same time
 - the status of the step when an item fails, and its result for later steps
+- how the run page shows what the child runs printed
 
 Other specs define these neighbouring topics:
 
@@ -630,3 +631,51 @@ then treats the child run as `parallel` does.
 - `retry_policy` of the `foreach` step does nothing after `partially_succeeded`, because the step has not failed.
 
 After a [push-back](031-human-task.md#push-back-effects), both start with new child runs.
+
+## Viewing child runs
+
+The tab Log of a run shows the output of the child runs that its `dag.run` steps started, with or without `parallel`.
+The child runs of `dag.enqueue` and of a `foreach` body open from their links instead.
+
+A step with one child run shows its output. A step with several shows them in the
+[view of a step with `nodes`](089-node-targeting.md#viewing-node-runs): a list with the failed ones first, a search,
+**Failed only**, and up to four outputs next to each other. These rules are for child runs:
+
+- A child run goes by its parameters, such as `region="eu"`. The DAG comes before them when the step has one child run or
+  starts several DAGs. Child runs with the same name, such as those of a repeated step, get a number.
+- A step of a child run that started child runs of its own shows its log, and leads to their output, which opens in the
+  same place. A path above it leads back.
+- An open child run shows its own status. It can differ from the one in the list, for example after a person changed it.
+- A child run that waits for a retry is queued, and shows what it printed until then.
+- An open child run is followed until it ends. One that waits, for a person or for a retry, is followed only until its
+  step ends, since it can stay so after that.
+
+The tab opens on Command output when a `dag.run` step of the run started child runs. With a chosen step, it opens on the
+output of the child runs of that step, and the step's own log is under Step summary.
+
+### Statuses in the list
+
+| Step | Statuses of its child runs |
+| --- | --- |
+| Runs | Read from the child runs: all of them once, then every 3 seconds up to 50 that have not fully succeeded |
+| Ended, and recorded how its child runs ended | The recorded ones. No child run is read. |
+| Waits for a person, or ended otherwise | Read from the child runs once |
+
+Of the child runs that have not fully succeeded, the open ones are read first, then those that go on or have not
+started, in the order of the items. Those that failed or partially succeeded are last and take turns, since they can run
+again.
+
+A record does not tell how the child runs ended when it says that all were aborted, or that one still runs or waits. An
+older version recorded every child run of a stopped step as aborted, and a stop of a step that waits for a person leaves
+its record as it is. The child runs of earlier executions of a repeated step have no record.
+
+One child run has no list, so the statuses are not read for it. Nothing is read while the tab is hidden.
+
+In the API, the details of a run have the recorded statuses as `status` in `subRuns`. The list of child runs takes the
+IDs of those to read:
+
+```text
+GET /dag-runs/{name}/{dagRunId}/sub-dag-runs?subDAGRunId=<id>&subDAGRunId=<id>
+```
+
+Without `subDAGRunId`, the list has every child run. An ID that is not a child run of the run has no entry.

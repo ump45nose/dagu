@@ -11,6 +11,27 @@ import {
   useStepSubRunsOpener,
 } from './useStepRunActions';
 
+type Translate = ReturnType<typeof useI18n>['ts'];
+
+/** Tells how many nodes a step with nodes matched. */
+export function matchedNodesText(
+  { total }: NonNullable<ApiNode['nodeRuns']>,
+  ts: Translate
+): string {
+  return total === 1
+    ? ts('This step matched 1 node.')
+    : ts('This step matched {count} nodes.', { count: total });
+}
+
+/** Tells which workflow a step ran as its sub-runs, and how often. */
+export function subRunsText(node: ApiNode, ts: Translate): string {
+  const name = subDagNameOf(node);
+  const count = allSubRunsOf(node).length;
+  return count === 1
+    ? ts('This step ran {name} as a sub-run.', { name })
+    : ts('This step ran {name} as {count} sub-runs.', { name, count });
+}
+
 /**
  * The line over the log of a step that ran sub-runs. The log holds the
  * summary of the runs, not their steps: the line names the workflow and
@@ -44,11 +65,7 @@ export function StepSubRunStrip({
         )}
       >
         <span className="min-w-0 truncate">
-          {node.nodeRuns.total === 1
-            ? ts('This step matched 1 node.')
-            : ts('This step matched {count} nodes.', {
-                count: node.nodeRuns.total,
-              })}
+          {matchedNodesText(node.nodeRuns, ts)}
         </span>
         <Button type="button" variant="ghost" size="xs" onClick={onOpenNodes}>
           {ts('Open Nodes')}
@@ -57,7 +74,6 @@ export function StepSubRunStrip({
     );
   }
   if (count === 0) return null;
-  const name = subDagNameOf(node);
   return (
     <div
       data-testid="ww-step-sub-runs"
@@ -66,11 +82,7 @@ export function StepSubRunStrip({
         className
       )}
     >
-      <span className="min-w-0 truncate">
-        {count === 1
-          ? ts('This step ran {name} as a sub-run.', { name })
-          : ts('This step ran {name} as {count} sub-runs.', { name, count })}
-      </span>
+      <span className="min-w-0 truncate">{subRunsText(node, ts)}</span>
       <Button
         type="button"
         variant="ghost"

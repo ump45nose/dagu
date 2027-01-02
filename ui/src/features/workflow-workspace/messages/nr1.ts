@@ -5,7 +5,7 @@ import { defineMessages } from './define';
 
 // The Nodes tab: the node runs of a run's steps with nodes (RFC 013), one row
 // per node, and the links to it from a step with nodes. The command output of
-// the Log tab, for each host of such a step.
+// the Log tab, for each child run of a step.
 export default defineMessages({
   en: {
     'Loading node runs...': 'Loading node runs...',
@@ -24,6 +24,10 @@ export default defineMessages({
     'Full log': 'Full log',
     'Last {count} lines per stream': 'Last {count} lines per stream',
     'Could not load {stream}.': 'Could not load {stream}.',
+    'Search sub-runs': 'Search sub-runs',
+    'Loading sub-runs...': 'Loading sub-runs...',
+    'Could not load the sub-runs.': 'Could not load the sub-runs.',
+    'Show output': 'Show output',
   },
   'zh-CN': {
     'Loading node runs...': '正在加载节点运行...',
@@ -42,6 +46,10 @@ export default defineMessages({
     'Full log': '完整日志',
     'Last {count} lines per stream': '各输出流最近 {count} 行',
     'Could not load {stream}.': '无法加载 {stream}。',
+    'Search sub-runs': '搜索子运行',
+    'Loading sub-runs...': '正在加载子运行...',
+    'Could not load the sub-runs.': '无法加载子运行。',
+    'Show output': '显示输出',
   },
   ja: {
     'Loading node runs...': 'ノードの実行を読み込み中...',
@@ -62,6 +70,10 @@ export default defineMessages({
     'Full log': 'ログ全体',
     'Last {count} lines per stream': '各ストリームの末尾 {count} 行',
     'Could not load {stream}.': '{stream} を読み込めませんでした。',
+    'Search sub-runs': 'サブ実行を検索',
+    'Loading sub-runs...': 'サブ実行を読み込み中...',
+    'Could not load the sub-runs.': 'サブ実行を読み込めませんでした。',
+    'Show output': '出力を表示',
   },
   de: {
     'Loading node runs...': 'Knotenläufe werden geladen...',
@@ -83,6 +95,11 @@ export default defineMessages({
     'Full log': 'Vollständiges Protokoll',
     'Last {count} lines per stream': 'Letzte {count} Zeilen je Stream',
     'Could not load {stream}.': '{stream} konnte nicht geladen werden.',
+    'Search sub-runs': 'Unterläufe suchen',
+    'Loading sub-runs...': 'Unterläufe werden geladen...',
+    'Could not load the sub-runs.':
+      'Die Unterläufe konnten nicht geladen werden.',
+    'Show output': 'Ausgabe anzeigen',
   },
   fr: {
     'Loading node runs...': 'Chargement des exécutions de nœud…',
@@ -105,5 +122,10 @@ export default defineMessages({
     'Full log': 'Journal complet',
     'Last {count} lines per stream': '{count} dernières lignes par flux',
     'Could not load {stream}.': 'Impossible de charger {stream}.',
+    'Search sub-runs': 'Rechercher des sous-exécutions',
+    'Loading sub-runs...': 'Chargement des sous-exécutions…',
+    'Could not load the sub-runs.':
+      'Impossible de charger les sous-exécutions.',
+    'Show output': 'Afficher la sortie',
   },
 });

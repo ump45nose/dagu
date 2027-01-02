@@ -4007,14 +4007,18 @@ func (a *API) GetSubDAGRuns(ctx context.Context, request api.GetSubDAGRunsReques
 	}
 
 	subRuns := make([]api.SubDAGRunDetail, 0)
-	for _, node := range dagStatus.Nodes {
-		for _, subRun := range node.SubRuns {
-			if detail, err := a.getSubDAGRunDetail(ctx, detailParentRef, subRun.DAGRunID, subRun.Params, subRun.DAGName); err == nil {
-				subRuns = append(subRuns, detail)
-			}
+	var wanted map[string]struct{}
+	if ids := request.Params.SubDAGRunId; ids != nil {
+		wanted = make(map[string]struct{}, len(*ids))
+		for _, id := range *ids {
+			wanted[id] = struct{}{}
 		}
-
-		for _, subRun := range node.EarlierSubRuns() {
+	}
+	for _, node := range dagStatus.Nodes {
+		for _, subRun := range slices.Concat(node.SubRuns, node.EarlierSubRuns()) {
+			if _, ok := wanted[subRun.DAGRunID]; wanted != nil && !ok {
+				continue
+			}
 			if detail, err := a.getSubDAGRunDetail(ctx, detailParentRef, subRun.DAGRunID, subRun.Params, subRun.DAGName); err == nil {
 				subRuns = append(subRuns, detail)
 			}

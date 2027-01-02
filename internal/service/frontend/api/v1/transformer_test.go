@@ -57,6 +57,62 @@ func TestToStepIncludesHarnessPrompt(t *testing.T) {
 	assert.Nil(t, (*step.Commands)[0].Args)
 }
 
+func TestToNodeChildRunStatuses(t *testing.T) {
+	t.Parallel()
+
+	children := []ir.SubDAGRun{{DAGRunID: "us"}, {DAGRunID: "eu"}, {DAGRunID: "asia"}}
+	recorded := []ir.NodeStatusDetail{
+		{Status: ir.NodeSucceeded}, {Status: ir.NodeFailed}, {Status: ir.NodeNotStarted},
+	}
+	aborted := []ir.NodeStatusDetail{
+		{Status: ir.NodeAborted}, {Status: ir.NodeAborted}, {Status: ir.NodeAborted},
+	}
+	waited := []ir.NodeStatusDetail{
+		{Status: ir.NodeSucceeded}, {Status: ir.NodeWaiting}, {Status: ir.NodeWaiting},
+	}
+	parallel := ir.Step{Parallel: &ir.ParallelConfig{}}
+	all := []any{openapi.StatusSuccess, openapi.StatusFailed, openapi.StatusNotStarted}
+	none := []any{nil, nil, nil}
+
+	tests := []struct {
+		name    string
+		step    ir.Step
+		status  ir.NodeStatus
+		details []ir.NodeStatusDetail
+		want    []any
+	}{
+		{"Ended", parallel, ir.NodeFailed, recorded, all},
+		{"Running", parallel, ir.NodeRunning, recorded, none},
+		{"Waiting", parallel, ir.NodeWaiting, recorded, none},
+		{"Aborted", parallel, ir.NodeAborted, recorded, all},
+		{"AllAborted", parallel, ir.NodeAborted, aborted, none},
+		// A person can change the status of a step that was stopped.
+		{"AllAbortedThenEdited", parallel, ir.NodeSucceeded, aborted, none},
+		// A stop of a step that waits leaves its record as it is.
+		{"StoppedWhileWaiting", parallel, ir.NodeAborted, waited, none},
+		{"OtherCount", parallel, ir.NodeFailed, recorded[:2], none},
+		{"NotParallel", ir.Step{}, ir.NodeFailed, recorded, none},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			node := toNode(&ir.Node{
+				Step: tt.step, Status: tt.status, SubRuns: children, StatusDetails: tt.details,
+			})
+			require.NotNil(t, node.SubRuns)
+			got := make([]any, 0, len(children))
+			for _, run := range *node.SubRuns {
+				if run.Status == nil {
+					got = append(got, nil)
+				} else {
+					got = append(got, *run.Status)
+				}
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestToStepIncludesExpectedAny(t *testing.T) {
 	t.Parallel()
 	step := toStep(ir.Step{

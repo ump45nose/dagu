@@ -60,7 +60,7 @@ import { useDockHidden } from '../FreezeWhenHidden';
 import { StepFailureBanner } from '../StepFailure';
 import { useDockStep } from '../useDockStep';
 import type { ApiNode } from '../../contracts';
-import { hasNodeRuns } from '../../data/runFacts';
+import { hasChildRuns, startsChildRuns } from '../../data/runFacts';
 import { ContinuousPanel } from '../../continuous/ContinuousPanel';
 import { RunCommandOutput, StepCommandOutput } from '../../nodes/CommandOutput';
 import { NodeRunsPanel } from '../../nodes/NodeRunsPanel';
@@ -631,8 +631,8 @@ function NodesBody({ run, details, step }: RunTabProps) {
 /**
  * The step log that ?step names, or the step that the auto-open chose. A
  * failed step opens on stderr, where the text of the failure is, and a step
- * with nodes on the output of its hosts. Without a step, the scheduler log and
- * the command output of the run.
+ * with child runs on their output. Without a step, the scheduler log and the
+ * command output of the run.
  */
 function LogBody(props: RunTabProps) {
   const { run, details, step } = props;
@@ -648,21 +648,25 @@ function LogBody(props: RunTabProps) {
     linked ?? (auto ? { ...auto, stream: auto.stream ?? 'stderr' } : null);
   const node = chosen ? run.nodeByStep.get(chosen.step) : undefined;
   const ownLog = !chosen?.subRun && !chosen?.foreach;
-  const onNodes = ownLog && !!node?.nodeRuns;
+  const onChildRuns = ownLog && !!node && startsChildRuns(node);
   const target: StepRunTarget | null =
-    chosen && onNodes
+    chosen && onChildRuns
       ? { ...chosen, stream: linked?.stream }
       : chosen && !chosen.stream && ownLog && node?.status === NodeStatus.Failed
         ? { ...chosen, stream: 'stderr' }
         : chosen;
 
   // The log before stays until the one that opens is read. The viewer of a
-  // sub run or of a foreach item, and the output of hosts, read on their own.
+  // sub run or of a foreach item, and the output of child runs, read on their
+  // own. A link that names a stream opens the log of a step with child runs.
   const logKey = JSON.stringify(target && { ...target, stream: undefined });
   const [shownKey, setShownKey] = useState(logKey);
   const opening = logKey !== shownKey;
   const waits =
-    opening && (target ? !!node && ownLog && !onNodes : !hasNodeRuns(details));
+    opening &&
+    (target
+      ? !!node && ownLog && (!onChildRuns || !!target.stream)
+      : !hasChildRuns(details));
   const read = useLogRead(
     details,
     target && { name: target.step, stream: toStream(target.stream) },
@@ -670,7 +674,7 @@ function LogBody(props: RunTabProps) {
   );
   const ready = !waits || read;
   if (opening && ready) setShownKey(logKey);
-  const next = { ...props, target, node, onNodes };
+  const next = { ...props, target, node, onChildRuns };
   const shown = useLastReady(next, ready);
   return (
     <HeldContent held={shown !== next} className="h-full min-h-0">
@@ -687,13 +691,13 @@ function ShownLog({
   selectTab,
   target,
   node,
-  onNodes,
+  onChildRuns,
 }: RunTabProps & {
   target: StepRunTarget | null;
   /** The node of the step of target in the run. */
   node: ApiNode | undefined;
-  /** The step has the output of its hosts. */
-  onNodes: boolean;
+  /** The step has the output of its child runs. */
+  onChildRuns: boolean;
 }) {
   const { ts } = useI18n();
   const remoteNode = useRemoteNode();
@@ -768,7 +772,7 @@ function ShownLog({
             </div>
           ))}
         <div className="min-h-0 flex-1">
-          {onNodes ? (
+          {onChildRuns ? (
             <StepCommandOutput
               key={target.step}
               details={details}

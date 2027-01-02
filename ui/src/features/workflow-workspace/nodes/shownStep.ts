@@ -4,6 +4,7 @@
 import { useCallback, useState } from 'react';
 import { NodeStatus } from '@/api/v1/schema';
 import { isActiveNodeStatus } from '@/lib/status-utils';
+import { startsChildRuns } from '../data/runFacts';
 import type { ApiNode } from '../data/types';
 
 function isFailed({ status }: ApiNode): boolean {
@@ -32,6 +33,7 @@ function followedStep(
     steps.find((n) => isActiveNodeStatus(n.status)) ??
     shown ??
     steps.find((n) => n.nodeRuns) ??
+    steps.find(startsChildRuns) ??
     steps.find((n) => n.status !== NodeStatus.Skipped) ??
     steps[0]
   );

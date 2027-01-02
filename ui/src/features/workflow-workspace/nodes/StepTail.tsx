@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NodeStatus, Stream } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
 import StepLog from '@/features/dags/components/dag-execution/StepLog';
@@ -53,6 +53,15 @@ export function StepTail({
     live,
     enabled: !full && !merged,
   });
+  // The step can have run again between two reads of its run: its log is new.
+  // The full log starts anew by its key.
+  const startedAt = useRef(step.startedAt);
+  useEffect(() => {
+    if (startedAt.current === step.startedAt) return;
+    startedAt.current = step.startedAt;
+    stdout.retry();
+    stderr.retry();
+  });
   const logs = merged
     ? [{ label: 'stdout + stderr', log: stdout }]
     : [
@@ -88,6 +97,7 @@ export function StepTail({
       {full ? (
         <div className="h-96">
           <StepLog
+            key={step.startedAt}
             {...source}
             node={step}
             status={live ? NodeStatus.Running : step.status}

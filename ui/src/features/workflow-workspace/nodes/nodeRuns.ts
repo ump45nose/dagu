@@ -9,12 +9,9 @@ import { useQuery } from '@/hooks/api';
 import { whenEnabled } from '@/hooks/queryUtils';
 import type { ApiDAGRunDetails } from '../data/types';
 import { stepsWithNodeRuns } from '../data/runFacts';
+import { didNotRun, type ChildRun } from './childRuns';
 
-type NodeRun = components['schemas']['NodeRun'];
 type NodeRunList = components['schemas']['NodeRunList'];
-
-/** The run of one step on one host. */
-export type HostRun = { host: string; run: NodeRun };
 
 export const NODE_RUNS_PER_PAGE = 50;
 
@@ -58,10 +55,23 @@ export function rootRunPath(details: ApiDAGRunDetails): {
 export function hostRuns(
   list: NodeRunList | undefined,
   step: string
-): HostRun[] {
+): ChildRun[] {
   return (list?.items ?? []).flatMap(({ node, runs }) => {
     const run = runs.find((r) => r.step === step);
-    return run ? [{ host: node, run }] : [];
+    if (!run) return [];
+    const status = NODE_RUN_STATUS[run.status];
+    return [
+      {
+        id: node,
+        name: node,
+        status,
+        statusLabel: NODE_RUN_LABEL[run.status],
+        failedStep: run.failedStep,
+        dagName: run.dagName,
+        // The child run of a host that did not run is of an earlier attempt.
+        dagRunId: didNotRun(status) ? undefined : run.dagRunId,
+      },
+    ];
   });
 }
 
@@ -152,14 +162,14 @@ export function useHostRun(
   details: ApiDAGRunDetails,
   step: string,
   host: string,
-  listed: NodeRun | undefined
-): NodeRun | undefined {
+  listed: ChildRun | undefined
+): ChildRun | undefined {
   const { data } = useNodeRuns(
     details,
     { failedOnly: false, page: 1, step, node: host },
     !listed
   );
-  const run = listed ?? hostRuns(data, step).find((h) => h.host === host)?.run;
+  const run = listed ?? hostRuns(data, step).find(({ id }) => id === host);
   const known = useRef(run);
   if (run) known.current = run;
   return known.current;

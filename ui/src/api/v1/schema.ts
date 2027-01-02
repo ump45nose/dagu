@@ -10488,6 +10488,8 @@ export interface components {
             params?: string;
             /** @description Name of the executed sub-DAG. For chat tool calls, this is the tool DAG name. */
             dagName?: string;
+            /** @description Status of the sub DAG-run when its step ended. Present only for a `parallel` step that waited for its sub DAG-runs, has ended, and recorded how they ended. Absent when every recorded status is aborted, since a stopped step can have recorded them so whatever they were. */
+            status?: components["schemas"]["Status"];
         };
         /** @description Detailed information for a sub DAG-run including timing and status */
         SubDAGRunDetail: {
@@ -19875,6 +19877,8 @@ export interface operations {
                 library?: components["parameters"]["LibrarySelector"];
                 /** @description Optional parent sub DAG run ID. When provided, returns sub-runs of this specific sub DAG run instead of the root DAG run. Used for multi-level nested DAGs. */
                 parentSubDAGRunId?: string;
+                /** @description Return only the sub DAG-runs with these IDs. Repeat the parameter to name several. An ID that is not a sub DAG-run of the run has no entry. */
+                subDAGRunId?: string[];
             };
             header?: never;
             path: {

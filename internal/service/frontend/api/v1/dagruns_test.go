@@ -2704,6 +2704,34 @@ steps:
 	require.Equal(t, "TARGET=async", *body.SubRuns[0].Params)
 }
 
+func TestGetSubDAGRunsByID(t *testing.T) {
+	t.Parallel()
+	server := test.SetupServer(t)
+
+	parent := &ir.DAG{Name: "sub_runs_by_id_parent", Steps: []ir.Step{{Name: "call"}}}
+	child := &ir.DAG{Name: "sub_runs_by_id_child", Steps: []ir.Step{{Name: "child"}}}
+	var children []ir.SubDAGRun
+	for _, id := range []string{"us", "eu", "asia"} {
+		children = append(children, ir.SubDAGRun{DAGRunID: id, DAGName: child.Name})
+		seedLatestDAGRunStatus(t, server, child, id, ir.Succeeded, seedDAGRunStatusOptions{})
+	}
+	seedLatestDAGRunStatus(t, server, parent, "parent-run", ir.Running, seedDAGRunStatusOptions{
+		subRuns: map[string][]ir.SubDAGRun{"call": children},
+	})
+
+	resp := server.Client().Get(
+		fmt.Sprintf("/api/v1/dag-runs/%s/parent-run/sub-dag-runs?subDAGRunId=asia&subDAGRunId=us&subDAGRunId=other", parent.Name),
+	).ExpectStatus(http.StatusOK).Send(t)
+
+	var body api.GetSubDAGRuns200JSONResponse
+	resp.Unmarshal(t, &body)
+	var got []string
+	for _, run := range body.SubRuns {
+		got = append(got, run.DagRunId)
+	}
+	require.Equal(t, []string{"us", "asia"}, got)
+}
+
 func TestUpdateSubDAGRunStepStatusHandlesTopLevelDagEnqueueRun(t *testing.T) {
 	t.Parallel()
 	server := test.SetupServer(t)

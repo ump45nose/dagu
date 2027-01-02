@@ -676,7 +676,12 @@ steps:
 	dir.requireRan(t, slices.Repeat(once, 2)...)
 	_, second := run.read(t, "")
 	for _, call := range []string{"single", "group", "nested", "queued", "gated"} {
-		require.Equal(t, first[call].SubRuns, second[call].SubRunsRepeated, call)
+		// Only the child runs of the latest execution have a status.
+		replaced := slices.Clone(*first[call].SubRuns)
+		for i := range replaced {
+			replaced[i].Status = nil
+		}
+		require.Equal(t, replaced, *second[call].SubRunsRepeated, call)
 		require.Len(t, *second[call].SubRuns, len(*first[call].SubRuns), call)
 		require.NotEqual(t, (*first[call].SubRuns)[0].DagRunId, (*second[call].SubRuns)[0].DagRunId, call)
 	}

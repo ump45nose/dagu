@@ -16,6 +16,11 @@ vi.mock('../NodeOutput', () => ({
     <span>hosts of {step.step.name}</span>
   ),
 }));
+vi.mock('../SubRunOutput', () => ({
+  SubRunOutput: ({ step }: { step: { step: { name: string } } }) => (
+    <span>child runs of {step.step.name}</span>
+  ),
+}));
 vi.mock('@/features/dags/hooks/useStepLogTail', () => ({
   useStepLogTail: (...args: unknown[]) => mocks.tail(...args),
 }));
@@ -35,6 +40,14 @@ function started(
     stdout: `${name}.out`,
     stderr: `${name}.err`,
     ...extra,
+  });
+}
+
+/** A step of the executor type that started a child run. */
+function calling(name: string, type: string) {
+  return started(name, NodeStatus.Success, {
+    step: { executorConfig: { type } },
+    subRuns: [{ dagRunId: 'child-1', dagName: 'child' }],
   });
 }
 
@@ -61,7 +74,40 @@ describe('command output', () => {
     expect(screen.getByText('scheduler')).toBeVisible();
     expect(screen.queryByText('hosts of rollout')).toBeNull();
   });
-  it('opens a run without nodes on its log and offers the output', () => {
+
+  it.each(['dag', 'parallel', 'subworkflow'])(
+    'opens a run with the child runs of a %s step on their output',
+    (type) => {
+      render(
+        <RunCommandOutput
+          details={run('parent', [started('build'), calling('reports', type)])}
+        >
+          scheduler
+        </RunCommandOutput>
+      );
+      expect(screen.getByText('child runs of reports')).toBeVisible();
+      fireEvent.click(screen.getByText('Scheduler log'));
+      expect(screen.getByText('scheduler')).toBeVisible();
+    }
+  );
+
+  // dag.enqueue does not wait for its child runs, and an agent has its own
+  // output.
+  it.each(['dag_enqueue', 'agent'])(
+    'opens a run with the child run of a %s step on its log',
+    (type) => {
+      render(
+        <RunCommandOutput details={run('parent', [calling('start', type)])}>
+          scheduler
+        </RunCommandOutput>
+      );
+      expect(screen.getByText('scheduler')).toBeVisible();
+      fireEvent.click(screen.getByText('Command output'));
+      expect(screen.getByText('parent start stdout')).toBeVisible();
+    }
+  );
+
+  it('opens a run without child runs on its log and offers the output', () => {
     render(
       <RunCommandOutput
         details={run('plain', [started('start', NodeStatus.Running)])}

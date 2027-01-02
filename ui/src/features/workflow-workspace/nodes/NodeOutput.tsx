@@ -1,138 +1,99 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useRef, useState } from 'react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useI18n } from '@/i18n/I18nProvider';
 import type { ApiDAGRunDetails, ApiNode } from '../data/types';
-import { HostList } from './HostList';
-import { HostOutput } from './HostOutput';
-import { LoadFailure } from './LoadFailure';
-import { hostRuns, useLastPage, useNodeRuns } from './nodeRuns';
-import { useOpenHosts } from './openHosts';
-import { holdOnUse } from './shownStep';
+import { ChildRunOutput } from './ChildRunOutput';
+import type { ChildRun } from './childRuns';
+import { ChildRunsView } from './ChildRunsView';
+import { useListFilter } from './listFilter';
+import { hostRuns, useHostRun, useLastPage, useNodeRuns } from './nodeRuns';
+import { useOpenRuns } from './openRuns';
 
-const SEARCH_DELAY_MS = 250;
-
-/**
- * The output of a step with nodes: the list of its hosts, failed ones first,
- * next to the output of the open ones. The list changes with the run and the
- * search. An open host stays, so that nothing moves what the reader reads.
- */
+/** The output of a step with nodes, by host. */
 export function NodeOutput({
   details,
   step,
+  initial,
+  onOpenStep,
 }: {
   /** The run that holds the step. */
   details: ApiDAGRunDetails;
   step: ApiNode;
+  /** The host that opens first. Without it, the view chooses. */
+  initial?: string;
+  /** Shows the child runs that a step of the run of a host started. */
+  onOpenStep(run: ChildRun, step: string): void;
 }) {
   const { ts } = useI18n();
-  const [failedOnly, setFailedOnly] = useState(false);
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
-  const q = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
+  const filter = useListFilter();
   const { data, error, mutate } = useNodeRuns(details, {
-    failedOnly,
-    page,
+    failedOnly: filter.failedOnly,
+    page: filter.page,
     step: step.step.name,
-    q: q || undefined,
+    q: filter.q || undefined,
   });
-  const hosts = hostRuns(data, step.step.name);
-  const { open, hold, show, compare, close } = useOpenHosts(hosts);
-  const list = useRef<HTMLDivElement>(null);
-  const turnTo = (next: number) => {
-    setPage(next);
-    if (list.current) list.current.scrollTop = 0;
-  };
-  const lastPage = useLastPage(data, page, setPage);
-
+  const hosts = data && hostRuns(data, step.step.name);
+  const lastPage = useLastPage(data, filter.page, filter.setPage);
+  const selection = useOpenRuns(hosts ?? [], initial);
   return (
-    <div className="@container h-full text-xs" {...holdOnUse(hold)}>
-      <div className="flex flex-col gap-2 @2xl:h-full @2xl:flex-row">
-        <div className="flex shrink-0 flex-col gap-1.5 @2xl:w-64">
-          <div className="flex shrink-0 items-center gap-2">
-            <Input
-              type="search"
-              aria-label={ts('Search nodes')}
-              placeholder={ts('Search nodes')}
-              className="h-7 flex-1 px-2"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-            />
-            <label className="flex items-center gap-1 whitespace-nowrap">
-              <input
-                type="checkbox"
-                checked={failedOnly}
-                onChange={(e) => {
-                  setFailedOnly(e.target.checked);
-                  setPage(1);
-                }}
-              />
-              {ts('Failed only')}
-            </label>
-          </div>
-          {error && (
-            <LoadFailure onRetry={() => void mutate()}>
-              {ts('Could not load the node runs.')}
-            </LoadFailure>
-          )}
-          {!data && !error && <p>{ts('Loading node runs...')}</p>}
-          {data && hosts.length === 0 && <p>{ts('No nodes found')}</p>}
-          {/* The dock is short: the pager scrolls with the list. */}
-          <div
-            ref={list}
-            className="max-h-40 min-h-0 overflow-y-auto @2xl:max-h-none @2xl:flex-1"
-          >
-            <HostList
-              hosts={hosts}
-              open={open}
-              onShow={show}
-              onCompare={compare}
-            />
-            {lastPage !== undefined && lastPage > 1 && (
-              <div className="flex items-center justify-between gap-2 py-1 tabular-nums">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  disabled={page <= 1}
-                  onClick={() => turnTo(page - 1)}
-                >
-                  {ts('Previous')}
-                </Button>
-                {page} / {lastPage}
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  disabled={page >= lastPage}
-                  onClick={() => turnTo(page + 1)}
-                >
-                  {ts('Next')}
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="grid min-w-0 flex-1 content-start gap-2 @2xl:grid-cols-[repeat(auto-fit,minmax(20rem,1fr))] @2xl:overflow-y-auto">
-          {open.map((host) => (
-            <HostOutput
-              key={host}
-              details={details}
-              step={step}
-              host={host}
-              listed={hosts.find((h) => h.host === host)?.run}
-              onClose={open.length > 1 ? () => close(host) : undefined}
-            />
-          ))}
-        </div>
-      </div>
-    </div>
+    <ChildRunsView
+      texts={{
+        label: ts('Nodes'),
+        search: ts('Search nodes'),
+        loading: ts('Loading node runs...'),
+        failure: ts('Could not load the node runs.'),
+        empty: ts('No nodes found'),
+      }}
+      runs={hosts}
+      filter={filter}
+      page={filter.page}
+      lastPage={lastPage}
+      selection={selection}
+      error={error}
+      onRetry={() => void mutate()}
+      renderOutput={(host, onClose) => (
+        <HostOutput
+          details={details}
+          step={step}
+          host={host}
+          listed={hosts?.find(({ id }) => id === host)}
+          onOpenStep={onOpenStep}
+          onClose={onClose}
+        />
+      )}
+    />
+  );
+}
+
+/** The output of one host of a step with nodes. */
+function HostOutput({
+  details,
+  step,
+  host,
+  listed,
+  onOpenStep,
+  onClose,
+}: {
+  details: ApiDAGRunDetails;
+  step: ApiNode;
+  host: string;
+  /** The run of the host, when the host list has it. */
+  listed: ChildRun | undefined;
+  onOpenStep(run: ChildRun, step: string): void;
+  onClose?(): void;
+}) {
+  const run = useHostRun(details, step.step.name, host, listed);
+  return (
+    <ChildRunOutput
+      // A host that runs again has a new child run, which is read anew.
+      key={run?.dagRunId}
+      details={details}
+      step={step}
+      name={host}
+      run={run}
+      onOpenStep={onOpenStep}
+      onClose={onClose}
+    />
   );
 }

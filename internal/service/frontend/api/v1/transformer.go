@@ -724,7 +724,7 @@ func toNode(node *ir.Node) api.Node {
 		StatusLabel:            api.NodeStatusLabel(node.Status.String()),
 		Step:                   step,
 		Error:                  ptrOf(node.Error),
-		SubRuns:                ptrOf(toSubDAGRuns(node.SubRuns)),
+		SubRuns:                ptrOf(toNodeSubDAGRuns(node)),
 		SubRunsRepeated:        ptrOf(toSubDAGRuns(node.EarlierSubRuns())),
 		Continuous:             continuousFlag(isContinuousNode(node)),
 		HumanTaskCompletedBy:   ptrOf(node.HumanTaskCompletedBy),
@@ -934,6 +934,61 @@ func toPushBackHistory(node *ir.Node) []api.PushBackHistoryEntry {
 		}
 	}
 	return items
+}
+
+// toNodeSubDAGRuns returns the child runs of the latest execution of a step,
+// with the statuses that a parallel step that ended recorded, in the same order.
+func toNodeSubDAGRuns(node *ir.Node) []api.SubDAGRun {
+	result := toSubDAGRuns(node.SubRuns)
+	if node.Step.Parallel == nil || !node.Status.IsDone() || len(node.StatusDetails) != len(result) ||
+		!tellsChildRunEnds(node.StatusDetails) {
+		return result
+	}
+	for i, detail := range node.StatusDetails {
+		result[i].Status = new(api.Status(childRunStatus(detail.Status)))
+	}
+	return result
+}
+
+// tellsChildRunEnds reports whether the statuses that an ended step recorded are
+// how its child runs ended. They are not when every one is aborted, since a
+// stopped step can have recorded all of them so, or when one goes on: the step
+// was then stopped or edited while it waited, which leaves the record as it is.
+func tellsChildRunEnds(details []ir.NodeStatusDetail) bool {
+	allAborted := true
+	for _, detail := range details {
+		status := childRunStatus(detail.Status)
+		if status == ir.Running || status == ir.Waiting {
+			return false
+		}
+		allAborted = allAborted && status == ir.Aborted
+	}
+	return !allAborted
+}
+
+// childRunStatus returns the status of the child run that a parallel step
+// recorded as status.
+func childRunStatus(status ir.NodeStatus) ir.Status {
+	switch status {
+	case ir.NodeRunning, ir.NodeRetrying:
+		return ir.Running
+	case ir.NodeFailed:
+		return ir.Failed
+	case ir.NodeAborted:
+		return ir.Aborted
+	case ir.NodeSucceeded:
+		return ir.Succeeded
+	case ir.NodePartiallySucceeded:
+		return ir.PartiallySucceeded
+	case ir.NodeWaiting, ir.NodeOnHold:
+		return ir.Waiting
+	case ir.NodeRejected:
+		return ir.Rejected
+	case ir.NodeNotStarted, ir.NodeSkipped:
+		return ir.NotStarted
+	default:
+		return ir.NotStarted
+	}
 }
 
 func toSubDAGRuns(subDAGRuns []ir.SubDAGRun) []api.SubDAGRun {
