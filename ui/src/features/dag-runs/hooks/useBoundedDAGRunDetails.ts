@@ -215,8 +215,8 @@ export function useBoundedDAGRunDetails({
       if (!shouldContinue) {
         return;
       }
-      // A target change while this read was in flight queued another read. It
-      // starts once this one has settled, even when this one ended aborted.
+      // A read requested while this one was in flight, such as one for a new
+      // target, starts now, even when this one was aborted.
       if (shouldRunPending) {
         void runFetch();
         return;

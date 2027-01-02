@@ -390,6 +390,7 @@ describe('useBoundedDAGRunDetails', () => {
     expect(result.current.error).toBeNull();
     expect(result.current.data).toMatchObject({ dagRunId: 'run-1' });
   });
+
   it('starts the read of a new target once the aborted one has settled', async () => {
     const first = createDeferred<{ dagRunId: string; name: string }>();
     const second = createDeferred<{ dagRunId: string; name: string }>();
@@ -425,6 +426,10 @@ describe('useBoundedDAGRunDetails', () => {
     });
 
     expect(fetchDAGRunDetailsMock).toHaveBeenCalledTimes(2);
+    expect(fetchDAGRunDetailsMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ dagRunId: 'run-2' }),
+      expect.anything()
+    );
     expect(result.current.isLoading).toBe(true);
 
     await act(async () => {
@@ -446,7 +451,11 @@ describe('useBoundedDAGRunDetails', () => {
     const first = createDeferred<{ dagRunId: string; name: string }>();
     fetchDAGRunDetailsMock
       .mockReturnValueOnce(first.promise)
-      .mockResolvedValue({ dagRunId: 'run-2', name: 'billing', status: Status.Running });
+      .mockResolvedValue({
+        dagRunId: 'run-2',
+        name: 'billing',
+        status: Status.Running,
+      });
 
     const { result, rerender } = renderHook(
       ({ target }) =>
