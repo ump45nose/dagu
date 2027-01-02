@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dagucloud/dagu/v3/internal/cmn/config"
@@ -106,7 +107,8 @@ func holdsFile(path string) bool {
 
 // planDir moves dir.V2 to dir.Dir in one move when it can. It moves each
 // entry on its own when only some entries belong in dir.Dir, when dir.Dir
-// exists, or when dir.V2 holds a path in kept, whose entries stay.
+// exists, when dir.V2 holds a path in kept, whose entries stay, or when one of
+// its entries is a link, which has to lead to the same place from dir.Dir.
 func planDir(dir persisfile.V2StateDir, kept []string) ([]move, error) {
 	info, err := os.Lstat(dir.V2)
 	switch {
@@ -123,7 +125,24 @@ func planDir(dir persisfile.V2StateDir, kept []string) ([]move, error) {
 		return nil, fmt.Errorf("plan the migration: %w", err)
 	}
 	if dir.Holds == nil && !found && !holdsAny(dir.V2, kept) {
-		return []move{{From: dir.V2, To: dir.Dir}}, nil
+		links := false
+		// What a link in place of dir.V2 leads to does not move.
+		if info.IsDir() {
+			if links, err = holdsLink(dir.V2); err != nil {
+				return nil, fmt.Errorf("plan the migration: %w", err)
+			}
+		}
+		if !links {
+			return []move{{From: dir.V2, To: dir.Dir}}, nil
+		}
+		// dir.Dir keeps the mode of dir.V2, which may be all that protects the
+		// entries, as it would in one move.
+		if err := fileutil.MkdirAll(filepath.Dir(dir.Dir), dirPerm); err != nil {
+			return nil, fmt.Errorf("plan the migration: %w", err)
+		}
+		if err := fileutil.MkdirAll(dir.Dir, info.Mode().Perm()); err != nil {
+			return nil, fmt.Errorf("plan the migration: %w", err)
+		}
 	}
 	_, link, err := readLink(dir.V2, info.Mode())
 	if err != nil {
@@ -159,6 +178,13 @@ func planDir(dir persisfile.V2StateDir, kept []string) ([]move, error) {
 		moves = append(moves, move{From: from, To: filepath.Join(dir.Dir, entry.Name())})
 	}
 	return moves, nil
+}
+
+// holdsLink reports whether an entry of the directory dir may be a link. It
+// does not look deeper, as dir may hold the runs of years.
+func holdsLink(dir string) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	return slices.ContainsFunc(entries, func(entry fs.DirEntry) bool { return isLink(entry.Type()) }), err
 }
 
 // planSharedDir moves what a DAG named like the folder of namespaces keeps in

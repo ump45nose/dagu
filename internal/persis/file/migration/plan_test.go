@@ -337,44 +337,99 @@ func TestRunKeepsSplitLinkedDirOnItsDisk(t *testing.T) {
 	assert.NoDirExists(t, filepath.Join(disk, "etl"))
 }
 
-// Links inside a moved directory keep leading where they led: one into the
-// directory leads to the moved entry, and a copy makes one that leads out
-// of the directory absolute.
+// Links among the entries of a directory keep leading where they led after the
+// migration, and again in v2 after an undo, also when their disk is away
+// during both. A link to something that moves along keeps its relative
+// target, and any other one gets an absolute target. The links open the
+// directory to nobody.
 func TestRunKeepsLinksInMovedDir(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("creating symbolic links needs a privilege on Windows")
 	}
 	t.Parallel()
 	for _, tc := range []struct {
-		name      string
+		name string
+		// setApart sets paths.dag_runs_dir, so the entries move one by one
+		// into a directory inside it.
+		setApart  bool
 		otherDisk bool
 	}{
 		{name: "Rename"},
+		{name: "SetApart", setApart: true},
 		{name: "Copy", otherDisk: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			cfg := v2Install(root)
-			etl := filepath.Join(cfg.Paths.DAGRunsDir, "etl")
-			writeFile(t, filepath.Join(etl, "run_1", "status.jsonl"))
-			writeFile(t, filepath.Join(root, "shared.txt"))
-			require.NoError(t, os.Symlink("run_1", filepath.Join(etl, "latest")))
-			require.NoError(t, os.Symlink(filepath.Join("..", "..", "..", "shared.txt"), filepath.Join(etl, "shared")))
+			cfg.Paths.Explicit.DAGRunsDir = tc.setApart
+			v2Runs, disk := cfg.Paths.DAGRunsDir, filepath.Join(root, "disk")
+			etl, report, away := filepath.Join(v2Runs, "etl"), filepath.Join(disk, "report"), filepath.Join(disk, "away")
+			history := filepath.Join(cfg.Paths.ArtifactDir, "history")
+			for _, dir := range []string{etl, report, away, history} {
+				writeFile(t, filepath.Join(dir, "marker"))
+			}
+			type link struct {
+				path, target, leadsTo string
+				// along reports that what the link leads to moves along.
+				along bool
+			}
+			links := []link{
+				{"alias", "etl", etl, true},
+				{"alias-of-alias", "alias", etl, true},
+				{"etl/latest", "../etl", etl, true},
+				{"report", "../../disk/report", report, false},
+				{"away", "../../disk/away", away, false},
+			}
+			if !tc.setApart {
+				// The artifacts stay beside the runs.
+				links = append(links, link{"history", "../artifacts/history", history, true})
+			}
+			if tc.otherDisk {
+				// Only a copy looks below the entries.
+				links = append(links, link{"etl/report", "../../../disk/report", report, false})
+			}
+			for _, l := range links {
+				require.NoError(t, os.Symlink(l.target, filepath.Join(v2Runs, l.path)))
+			}
+			requireLinks := func(runs string) {
+				t.Helper()
+				for _, l := range links {
+					marker, err := os.ReadFile(filepath.Join(runs, l.path, "marker"))
+					require.NoError(t, err)
+					assert.Equal(t, filepath.Join(l.leadsTo, "marker"), string(marker), l.path)
+					target, err := os.Readlink(filepath.Join(runs, l.path))
+					require.NoError(t, err)
+					if l.along {
+						assert.Equal(t, l.target, target, l.path)
+					}
+				}
+			}
+			requireLinks(v2Runs)
+			require.NoError(t, os.Chmod(v2Runs, 0o700)) //nolint:gosec // a directory of the test
+			parked := away + ".parked"
 
 			m := newStateMigrator(t, cfg)
 			if tc.otherDisk {
 				m.mover.sameFileSystem = otherFileSystem
 			}
+			require.NoError(t, os.Rename(away, parked))
 			require.NoError(t, m.Run(context.Background()))
-
-			moved := filepath.Join(cfg.Paths.DataDir, "namespaces", "default", "runs", "etl")
-			assert.FileExists(t, filepath.Join(moved, "latest", "status.jsonl"))
-			if tc.otherDisk {
-				// Stat follows the link, which FileExists does not.
-				_, err := os.Stat(filepath.Join(moved, "shared"))
-				assert.NoError(t, err, "the link leads to the file")
+			require.NoError(t, os.Rename(parked, away))
+			paths, err := cfg.NamespacePaths("default")
+			require.NoError(t, err)
+			requireLinks(paths.DAGRunsDir)
+			if !tc.setApart {
+				info, err := os.Stat(paths.DAGRunsDir)
+				require.NoError(t, err)
+				assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
 			}
+
+			require.NoError(t, os.Rename(away, parked))
+			_, err = NewUndo(cfg, &fakeServices{}).Run(context.Background())
+			require.NoError(t, err)
+			require.NoError(t, os.Rename(parked, away))
+			requireLinks(v2Runs)
 		})
 	}
 }

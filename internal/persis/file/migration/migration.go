@@ -608,6 +608,7 @@ func (m *Migrator) makeMoves(ctx context.Context, ticks <-chan time.Time, moves 
 	if err != nil {
 		return Progress{}, err
 	}
+	m.mover.moves = moves
 	progress := Progress{Phase: phaseMoving, Moved: len(moved), Total: len(moves)}
 	// floors holds, by destination, the space a copy needs at least, learned
 	// when its file system filled up during the copy.

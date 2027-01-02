@@ -404,8 +404,7 @@ func (u *Undo) giveBack(ctx context.Context, restore restoreFile) error {
 		return fmt.Errorf("give the scheduler state back to v2: %w", err)
 	}
 
-	type step struct{ from, to string }
-	var steps []step
+	var steps []move
 	// recordDirs hold the record of a namespace, and schedulerDirs the
 	// scheduler's own records beside those of single DAGs.
 	var recordDirs, schedulerDirs []string
@@ -415,7 +414,7 @@ func (u *Undo) giveBack(ctx context.Context, restore restoreFile) error {
 			return err
 		}
 		for _, dir := range dirs {
-			steps = append(steps, step{dir.Dir, dir.V2})
+			steps = append(steps, move{From: dir.Dir, To: dir.V2})
 		}
 		paths, _ := persisfile.NamespaceStorePaths(u.cfg, ns.Name)
 		recordDirs = append(recordDirs, paths.RecordDirs...)
@@ -436,7 +435,7 @@ func (u *Undo) giveBack(ctx context.Context, restore restoreFile) error {
 			return err
 		}
 		if s.Copy != "" {
-			steps = append(steps, step{u.m.journal.path(filepath.Join(restorePointDirName, s.Copy)), s.Path})
+			steps = append(steps, move{From: u.m.journal.path(filepath.Join(restorePointDirName, s.Copy)), To: s.Path})
 		}
 	}
 	keep := func(from, to string) bool {
@@ -453,9 +452,10 @@ func (u *Undo) giveBack(ctx context.Context, restore restoreFile) error {
 			return planKey(to) == planKey(s.Path) || inside(to, s.Path)
 		})
 	}
+	u.m.mover.moves = steps
 	u.setProgress(Progress{Phase: phaseMoving, Total: len(steps) + 1})
 	for i, s := range steps {
-		if err := u.join(ctx, s.from, s.to, keep); err != nil {
+		if err := u.join(ctx, s.From, s.To, keep); err != nil {
 			return err
 		}
 		u.setProgress(Progress{Phase: phaseMoving, Moved: i + 1, Total: len(steps) + 1})
@@ -497,7 +497,8 @@ func (u *Undo) stateDirs(ns namespace.Namespace, isDefault bool) ([]persisfile.V
 // join gives what from holds to to, where v2 keeps it: what v2 has no entry
 // of goes there whole, and the entries of a directory that v2 has too are
 // joined one by one. An entry that v2 holds already stays, and from's goes
-// aside. keep leaves an entry where it is.
+// aside, as does a link to the directory that v2's link leads to. keep leaves
+// an entry where it is.
 func (u *Undo) join(ctx context.Context, from, to string, keep func(from, to string) bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -505,20 +506,20 @@ func (u *Undo) join(ctx context.Context, from, to string, keep func(from, to str
 	if keep(from, to) {
 		return nil
 	}
-	info, err := os.Stat(from)
+	info, err := statEntry(from)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	have, err := os.Stat(to)
+	have, err := statEntry(to)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) || u.installed[moveKey(from, to)]:
 		return u.move(ctx, from, to)
 	case err != nil:
 		return err
-	case !info.IsDir() || !have.IsDir():
+	case !info.IsDir() || !have.IsDir() || os.SameFile(info, have):
 		return u.setAside(ctx, from)
 	}
 	entries, err := os.ReadDir(from)
@@ -531,6 +532,16 @@ func (u *Undo) join(ctx context.Context, from, to string, keep func(from, to str
 		}
 	}
 	return u.removeEmpty(from)
+}
+
+// statEntry describes what path leads to, or the link at path when it leads
+// nowhere, as while its disk is away.
+func statEntry(path string) (fs.FileInfo, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return os.Lstat(path)
+	}
+	return info, err
 }
 
 // setAside moves path to the folder of what has no place in v2, under its

@@ -249,6 +249,44 @@ func TestUndoGivesBackLinkedFolders(t *testing.T) {
 	}
 }
 
+// A start that stops after it made the new link of a folder, and before it
+// removed the old one, leaves two links to what they lead to. An undo leaves
+// that as it is, and v2 its link.
+func TestUndoAfterUpdateStoppedBetweenTwoLinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symbolic links needs a privilege on Windows")
+	}
+	t.Parallel()
+	for name, tc := range map[string]struct{ link, target string }{
+		"Entry":  {link: "dag-runs/etl", target: "../../disk"},
+		"Folder": {link: "dag-runs", target: "../disk"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			cfg := v2Install(root)
+			link := filepath.Join(cfg.Paths.DataDir, tc.link)
+			writeFile(t, filepath.Join(root, "disk", "run_1", "status.jsonl"))
+			require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o750))
+			require.NoError(t, os.Symlink(tc.target, link))
+			m := newStateMigrator(t, cfg)
+			m.afterMove = func(int) error {
+				require.NoError(t, os.Symlink(tc.target, link))
+				return errKilled
+			}
+			require.ErrorIs(t, m.Run(context.Background()), errKilled)
+
+			_, err := NewUndo(cfg, &fakeServices{}).Run(context.Background())
+			require.NoError(t, err)
+
+			assert.FileExists(t, filepath.Join(link, "run_1", "status.jsonl"))
+			target, err := os.Readlink(link)
+			require.NoError(t, err)
+			assert.Equal(t, tc.target, target)
+		})
+	}
+}
+
 // An undo killed at any of its moves gives each v2 file back as it was when
 // it runs again.
 func TestUndoKilledAtAMoveFinishesWhenRunAgain(t *testing.T) {

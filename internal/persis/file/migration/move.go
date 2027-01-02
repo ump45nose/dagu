@@ -38,6 +38,9 @@ type mover struct {
 	// beforeInstall, when set by tests, runs after a copy is complete and
 	// before it takes the destination's name.
 	beforeInstall func() error
+	// moves are all the moves of the migration or undo under way, by which
+	// a link knows what moves along with it.
+	moves []move
 }
 
 // pendingCopy is a move to another file system and the space it needs.
@@ -157,13 +160,14 @@ func (mr mover) copyMove(ctx context.Context, mv move, record func() error, held
 }
 
 // moveLink moves the link mv.From to target, which may lie on another file
-// system, as a link: the state it leads to stays where it is. A link with
-// an absolute target that stays on its file system is renamed, which needs
-// no privilege to create links. Any other link is made again at mv.To with
-// an absolute target, recorded before it takes mv.To's name.
+// system, as a link: the state it leads to stays where it is, or moves on its
+// own. A relative target is made absolute, unless what it leads to moves
+// along. A link that keeps its target and stays on its file system is
+// renamed, which needs no privilege to create links. Any other link is made
+// again at mv.To, recorded before it takes mv.To's name.
 func (mr mover) moveLink(mv move, target string, record func() error, held func() error) error {
 	var err error
-	if filepath.IsAbs(target) {
+	if filepath.IsAbs(target) || mr.movesAlong(mv, target) {
 		same, err := mr.sameFileSystem(filepath.Dir(mv.From), filepath.Dir(mv.To))
 		if err != nil {
 			return err
@@ -190,6 +194,18 @@ func (mr mover) moveLink(mv move, target string, record func() error, held func(
 		return err
 	}
 	return fileutil.Remove(mv.From)
+}
+
+// movesAlong reports whether the relative target of the link that mv moves
+// leads, from the link's new place, to where the moves under way put what it
+// leads to now.
+func (mr mover) movesAlong(mv move, target string) bool {
+	now := planKey(filepath.Join(filepath.Dir(mv.From), target))
+	then := planKey(filepath.Join(filepath.Dir(mv.To), target))
+	return slices.ContainsFunc(mr.moves, func(other move) bool {
+		rel, err := filepath.Rel(planKey(other.From), now)
+		return err == nil && filepath.IsLocal(rel) && filepath.Join(planKey(other.To), rel) == then
+	})
 }
 
 // absoluteTarget returns the absolute path that the link at path with the
