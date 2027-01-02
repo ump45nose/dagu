@@ -202,8 +202,9 @@ func checkHarnessConnections(step ir.Step, configs []providerConfig) error {
 // before its first attempt when it runs in a container, when an attempt of
 // configs runs a CLI that does not reach the MCP gateway, or has an option that
 // can set the CLI's MCP servers or tool permissions, by its name or by a value that
-// the CLI would read as an option, or when prompt, the resolved prompt,
-// starts with "-" for the same reason (Spec 067 "MCP servers").
+// the CLI would read as an option, when a variable of the step or of dag can
+// set them, or when prompt, the resolved prompt, starts with "-" for the same
+// reason (Spec 067 "MCP servers").
 func checkMCPServers(step ir.Step, dag *ir.DAG, configs []providerConfig, prompt string) error {
 	if step.HarnessMCPServers == nil && (!step.AskUser || step.AgentRun != nil) {
 		return nil
@@ -226,6 +227,13 @@ func checkMCPServers(step ir.Step, dag *ir.DAG, configs []providerConfig, prompt
 		if options := harness.Refused.Args(args); len(options) > 0 {
 			return fmt.Errorf("step %q: %w", step.Name, agentcli.MCPArgConflict(options[0]))
 		}
+		env := step.Env
+		if dag != nil {
+			env = slices.Concat(env, dag.Env)
+		}
+		if err := harness.EnvConflict(env); err != nil {
+			return fmt.Errorf("step %q: %w", step.Name, err)
+		}
 	}
 	// An ACP agent takes the prompt in a message, and a CLI that reads it
 	// from stdin never reads it as an option.
@@ -242,7 +250,7 @@ func checkMCPServers(step ir.Step, dag *ir.DAG, configs []providerConfig, prompt
 var errMCPPromptSwitch = errors.New(`option_conflict: the prompt starts with "-", which the CLI can read as an option that changes the MCP servers or the tool permissions, which mcp_servers and ask_user decide`)
 
 // attemptGateway is what gives the CLI of one attempt of a harness.run step
-// its only MCP servers: the MCP gateway of mcp_servers and the tool bridge
+// its loopback MCP servers: the MCP gateway of mcp_servers and the tool bridge
 // of ask_user, each when the step has it.
 type attemptGateway struct {
 	// servers are the servers of the attempt, which the CLI must reach.
@@ -301,7 +309,7 @@ func (e *harnessExecutor) startAttemptGateway(ctx context.Context, cfg providerC
 		g.servers = append(g.servers, attemptServer{what: "the tool bridge", listener: bridge, close: func() { _ = bridge.Close() }})
 		servers = append(servers, mcpServer(agentcli.BridgeServer, bridge, e.step.Timeout))
 	}
-	delivery, err := cfg.cli.MCP.Deliver(servers, files)
+	delivery, err := cfg.cli.MCP.Harness.Deliver(servers, files)
 	if err != nil {
 		return nil, noFallbackError{fmt.Errorf("harness: %s: write the MCP config: %w", reasonGatewayUnavailable, err)}
 	}

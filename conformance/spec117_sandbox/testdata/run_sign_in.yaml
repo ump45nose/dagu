@@ -29,9 +29,12 @@ steps:
   - id: codex_named
     action: harness.run
     with: { provider: codex, prompt: Fix the tests. }
+  - id: grok_named
+    action: harness.run
+    with: { provider: grok, prompt: Fix the tests. }
   # What a later command of the named sandbox finds of the sign-ins.
   - id: left
-    depends: [antigravity_named, claude_named, claude_unnamed, codex_named]
+    depends: [antigravity_named, claude_named, claude_unnamed, codex_named, grok_named]
     run: |
       if [ -e "$(cat sign-in-dir)" ]; then echo folder; else echo no folder; fi
       for file in /root/.codex/auth.json /root/.gemini/antigravity-cli/antigravity-oauth-token; do

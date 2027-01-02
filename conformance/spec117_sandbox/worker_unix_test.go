@@ -137,7 +137,7 @@ func TestSandboxOnWorker(t *testing.T) {
 	require.NotNil(t, command, signedOut.Error)
 	signIns := server.dagu.RunWithEnv(workerEnv, "sandbox", "sign-in", "--namespace", command[1])
 	signIns.ExpectExitCode(0)
-	signIns.ExpectStdout("CLI          SIGNED IN\nantigravity  no\nclaude       no\ncodex        no\n")
+	signIns.ExpectStdout("CLI          SIGNED IN\nantigravity  no\nclaude       no\ncodex        no\ngrok         no\n")
 	signIn(t, filepath.Join(workerHome, "data"), command[1], "claude", ".credentials.json")
 	signedIn := run(0, "--namespace", "team", "sign-in")
 	require.Contains(t, signedIn.Stdout, "claude of the namespace\n", signedIn.Error)

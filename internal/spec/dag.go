@@ -1245,8 +1245,9 @@ func harnessWorkingDirWarnings(dag *ir.DAG) []string {
 // or the defaults. Each attempt of a step with the key runs a CLI that
 // reaches the MCP gateway, outside a container, with no option that can set
 // the CLI's MCP servers or tool permissions, by its name or by a value that
-// the CLI would read as an option. A provider that is a reference is
-// checked when the step starts, and a missing one fails elsewhere. The errors carry no value.
+// the CLI would read as an option, and no variable that can. A provider that is
+// a reference is checked when the step starts, and a missing one fails
+// elsewhere. The errors carry no value.
 func validateHarnessMCPServers(dag *ir.DAG) ir.ErrorList {
 	var errs ir.ErrorList
 	walkSteps(dag, func(step ir.Step, path string) {
@@ -1287,6 +1288,12 @@ func validateHarnessMCPServers(dag *ir.DAG) ir.ErrorList {
 			args, _ := ir.HarnessArgs(attempt)
 			for _, option := range harness.Refused.Args(args) {
 				add(prefix+ir.HarnessArgsKey, agentcli.MCPArgConflict(option))
+			}
+			if err := harness.EnvConflict(step.Env); err != nil {
+				add("env", err)
+			}
+			if err := harness.EnvConflict(dag.Env); err != nil {
+				add("dag.env", err)
 			}
 		}
 		if step.HarnessMCPServers != nil && (step.Container != nil || dag.Container != nil) {

@@ -35,10 +35,10 @@ type Driver struct {
 	// Preflight, when set, fails an attempt on the host before its CLI
 	// starts. It checks the host that runs the step.
 	Preflight func() error
-	// SystemDir is the folder of a Linux system from which the CLI loads
-	// settings, rules, hooks or skills that no argument removes, or "". A
-	// CLI in a sandbox finds the folder empty (Spec 117, "Agents").
-	SystemDir string
+	// SystemDirs are the folders of a Linux system from which the CLI loads
+	// settings, rules, hooks or skills that no argument removes. A CLI in a
+	// sandbox finds the folders empty (Spec 117, "Agents").
+	SystemDirs []string
 	// Build and Read are Command and Parse of the driver.
 	Build func(in Input) (Command, error)
 	Read  func(stdout io.Reader, exitCode int) (Transcript, error)
@@ -51,6 +51,11 @@ type Driver struct {
 	// does in the stream that Build asks for, as Live.Activities does. It is
 	// nil for a CLI whose work Dagu does not show while it runs.
 	Activities func() func(line []byte) []Activity
+	// PartialLine is how each line of the stdout of the CLI starts that holds
+	// only a part of a message, which a later line gives whole. It is empty for
+	// a CLI that writes no such lines. The stream file of the step leaves them
+	// out: a secret that two of them share would not be masked.
+	PartialLine string
 	// System reports that the CLI takes the key system as Input.System. A
 	// CLI without it takes no system text.
 	System bool
@@ -284,9 +289,11 @@ const reasonExit = "exit"
 // Files writes the files of one attempt for its CLI. The files end with the
 // attempt.
 type Files interface {
-	// Private writes content to the new file name, a slash path in the
-	// private folder of the attempt (Input.ConfigDir), and returns its path.
-	// Only the user of the CLI can read the file, and the CLI can change it.
+	// Private adds content to the end of the file name, a slash path in the
+	// private folder of the attempt (Input.ConfigDir), and returns its path. It
+	// makes the file when there is none, so a driver can add to a file of its
+	// model adapter. Only the user of the CLI can read the file, and the CLI
+	// can change it.
 	Private(name string, content []byte) (string, error)
 	// ReadOnly writes content to a new file named name, the only file of
 	// its folder, which only the user of the CLI can read, and returns its
@@ -477,6 +484,21 @@ func (SkillWorkDir) skillDelivery() {}
 // line end, so a CLI that writes no line end cannot fill the memory of the
 // process.
 const maxStreamLine = 64 << 20
+
+// parseEvent reads line, one line of the stream of a CLI. It reports false for
+// a line that is not a JSON object. A field of an unexpected type stays at its
+// zero value, and the other fields are read.
+func parseEvent[T any](line []byte) (*T, bool) {
+	line = bytes.TrimSpace(line)
+	if len(line) == 0 || line[0] != '{' {
+		return nil, false
+	}
+	event := new(T)
+	if err := json.Unmarshal(line, event); err != nil && !errors.As(err, new(*json.UnmarshalTypeError)) {
+		return nil, false
+	}
+	return event, true
+}
 
 // eachLine calls read with each line of r, without its line end, and calls
 // drop for a line over maxStreamLine, which it skips. read must not keep the

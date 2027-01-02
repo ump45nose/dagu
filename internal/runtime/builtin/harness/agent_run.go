@@ -4,6 +4,7 @@
 package harness
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -754,7 +755,7 @@ func (a *agentHarness) outcome(ctx context.Context, at *agentAttempt, exitCode i
 	if usage := at.command.Usage; usage != nil {
 		transcript.Usage = fileUsage(usage, at.stepLog)
 	}
-	saveErr := saveStream(ctx, a.step.Name, a.stdoutLog, at.spool, at.masker)
+	saveErr := saveStream(ctx, a.step.Name, a.stdoutLog, at.spool, a.partialLine(), at.masker)
 
 	// The CLI has exited, so the relay settles the reason that the gateway
 	// gave the latest request, and the usage of every answer.
@@ -1194,8 +1195,9 @@ func (a *agentHarness) runCLI(ctx context.Context, at *agentAttempt) (exitCode i
 	a.process = process
 	a.mu.Unlock()
 	view := newAgentLiveView(a.driver, at)
-	view.follow(at.spool)
-	defer view.end()
+	view.follow(at.spool, at.turn.checkFolder(func() {
+		_ = process.Stop(cmdutil.StopRequest{Intent: cmdutil.ForceTermination()})
+	}))
 
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- process.Wait() }()
@@ -1223,6 +1225,7 @@ func (a *agentHarness) runCLI(ctx context.Context, at *agentAttempt) (exitCode i
 		case <-ctx.Done():
 			_ = a.stop(cmdutil.StopRequest{Intent: cmdutil.ForceTermination(), Reason: cmdutil.StopReasonTimeout})
 			<-waitDone
+			view.end()
 			return 124, ctx.Err(), nil
 		case <-unreached:
 			// Not a stop of the step: the attempt reports the server.
@@ -1230,6 +1233,12 @@ func (a *agentHarness) runCLI(ctx context.Context, at *agentAttempt) (exitCode i
 			stopped = true
 			_ = process.Stop(cmdutil.StopRequest{Intent: cmdutil.ForceTermination()})
 		case waitErr := <-waitDone:
+			view.end()
+			if err := at.turn.folderError(); err != nil {
+				// Only outcome keeps the stream of an attempt, and this one has none.
+				saveErr := saveStream(ctx, a.step.Name, a.stdoutLog, at.spool, a.partialLine(), at.masker)
+				return 0, nil, fmt.Errorf("agent.run: %w", errors.Join(err, saveErr))
+			}
 			killed := stopped || a.isStopRequested()
 			at.turn.exit(waitErr, killed)
 			if boxed != nil && !boxedStarted.Load() && !killed && ctx.Err() == nil {
@@ -1332,7 +1341,7 @@ func (a *agentHarness) authRequired(at *agentAttempt, err error) error {
 
 // boxedCommand returns the command of at in the sandbox of the step, with tw
 // as its stderr (Spec 117, "Agents"). It reaches what Dagu serves the
-// attempt, and sees an empty folder in place of the folder of its system
+// attempt, and sees an empty folder in place of each folder of its system
 // configuration, which no argument of the CLI removes.
 func (a *agentHarness) boxedCommand(ctx context.Context, at *agentAttempt, tw io.Writer) (*guest.Cmd, error) {
 	access := at.access()
@@ -1355,7 +1364,7 @@ func (a *agentHarness) boxedCommand(ctx context.Context, at *agentAttempt, tw io
 		stdin: at.command.Stdin, dir: at.in.WorkDir, access: access, stderr: tw,
 	}
 	if a.driver != nil {
-		cli.systemDir = a.driver.SystemDir
+		cli.systemDirs = a.driver.SystemDirs
 	}
 	cmd, err := a.sandboxCommand(ctx, at.files, cli, at.turn)
 	if err != nil {
@@ -1389,6 +1398,15 @@ func (a *agentHarness) parseStream(spool *os.File, exitCode int) (agentcli.Trans
 	return a.agent.Parse(spool, exitCode)
 }
 
+// partialLine returns the PartialLine of the driver of the step, or "" for an
+// agent without a driver.
+func (a *agentHarness) partialLine() string {
+	if a.driver == nil {
+		return ""
+	}
+	return a.driver.PartialLine
+}
+
 // fileUsage returns the token usage that the CLI wrote to file, or nil when
 // it wrote none. A file that cannot be read leaves a line in stepLog.
 func fileUsage(file *agentcli.UsageFile, stepLog io.Writer) *ir.ModelUsage {
@@ -1406,13 +1424,14 @@ func fileUsage(file *agentcli.UsageFile, stepLog io.Writer) *ir.ModelUsage {
 	return usage
 }
 
-// saveStream appends the stream of the CLI in spool, masked, to the stream
-// file next to stdout, the stdout log of the step, so the file keeps the
-// stream of each retry, each ending with a line end. A failed append leaves
-// the file as it was, so the next retry starts a new record. A step with no
-// stdout log keeps no stream file. When the logs of the run go to another
-// host, the stream file of the step goes there too.
-func saveStream(ctx context.Context, step, stdout string, spool *os.File, masker *masking.Masker) error {
+// saveStream appends the stream of the CLI in spool, masked and without the
+// lines that start with partial when it is set, to the stream file next to
+// stdout, the stdout log of the step, so the file keeps the stream of each
+// retry, each ending with a line end. A failed append leaves the file as it
+// was, so the next retry starts a new record. A step with no stdout log keeps
+// no stream file. When the logs of the run go to another host, the stream file
+// of the step goes there too.
+func saveStream(ctx context.Context, step, stdout string, spool *os.File, partial string, masker *masking.Masker) error {
 	info, err := spool.Stat()
 	if err != nil || stdout == "" || info.Size() == 0 {
 		return err
@@ -1421,7 +1440,7 @@ func saveStream(ctx context.Context, step, stdout string, spool *os.File, masker
 		return err
 	}
 	if rCtx, ok := runtime.LookupDAGContext(ctx); ok && rCtx.LogWriterFactory != nil {
-		return sendStream(ctx, rCtx.LogWriterFactory, step, spool, masker)
+		return sendStream(ctx, rCtx.LogWriterFactory, step, spool, partial, masker)
 	}
 	// The step is the only writer of the file. A handle without O_APPEND
 	// writes at the end as well, and Windows can truncate it.
@@ -1431,7 +1450,7 @@ func saveStream(ctx context.Context, step, stdout string, spool *os.File, masker
 	}
 	start, err := file.Seek(0, io.SeekEnd)
 	if err == nil {
-		if err = appendMasked(file, spool, masker); err != nil {
+		if err = appendMasked(file, spool, partial, masker); err != nil {
 			err = errors.Join(err, file.Truncate(start))
 		}
 	}
@@ -1447,7 +1466,7 @@ func saveStream(ctx context.Context, step, stdout string, spool *os.File, masker
 // unseen. The record is masked in a file of this host first, as appendMasked
 // ends it with a line end as in a local run. A stop of the step does not stop
 // the send, as the stream of an interrupted attempt is kept too.
-func sendStream(ctx context.Context, logs runtime.LogWriterFactory, step string, spool *os.File, masker *masking.Masker) error {
+func sendStream(ctx context.Context, logs runtime.LogWriterFactory, step string, spool *os.File, partial string, masker *masking.Masker) error {
 	saver, ok := logs.(runtime.AgentStreamSaver)
 	if !ok {
 		return errors.New("save the stream file: the host that keeps the logs of this run keeps no stream file")
@@ -1460,7 +1479,7 @@ func sendStream(ctx context.Context, logs runtime.LogWriterFactory, step string,
 		_ = record.Close()
 		_ = fileutil.Remove(record.Name())
 	}()
-	if err := appendMasked(record, spool, masker); err != nil {
+	if err := appendMasked(record, spool, partial, masker); err != nil {
 		return fmt.Errorf("save the stream file: %w", err)
 	}
 	if _, err := record.Seek(0, io.SeekStart); err != nil {
@@ -1472,29 +1491,47 @@ func sendStream(ctx context.Context, logs runtime.LogWriterFactory, step string,
 	return nil
 }
 
-// appendMasked appends spool to file through masker, as a step log masks
-// its text, and ends it with a line end.
-func appendMasked(file, spool *os.File, masker *masking.Masker) error {
+// appendMasked appends spool, without the lines that start with partial when it
+// is set, to file through masker, as a step log masks its text, and ends it
+// with a line end.
+func appendMasked(file, spool *os.File, partial string, masker *masking.Masker) error {
 	masked := masking.NewLogMaskingWriter(file, masker)
-	if _, err := io.Copy(masked, spool); err != nil {
+	ended, err := copyLines(masked, spool, partial)
+	if err != nil {
 		return err
 	}
-	ended, err := endsWithLineEnd(spool)
-	if err == nil && !ended {
+	if !ended {
 		_, err = masked.Write([]byte("\n"))
 	}
 	return errors.Join(err, masked.Flush())
 }
 
-// endsWithLineEnd reports whether file is empty or ends with a line end.
-func endsWithLineEnd(file *os.File) (bool, error) {
-	info, err := file.Stat()
-	if err != nil || info.Size() == 0 {
-		return true, err
+// copyLines copies the lines of r to w, without those that start with partial
+// when it is set, and reports whether the copy ends with a line end, as an
+// empty one does.
+func copyLines(w io.Writer, r io.Reader, partial string) (bool, error) {
+	lines := bufio.NewReaderSize(r, 64<<10)
+	for ended := true; ; {
+		start, err := lines.Peek(len(partial))
+		if err != nil && !errors.Is(err, io.EOF) {
+			return ended, err
+		}
+		skip := partial != "" && string(start) == partial
+		for lineEnd := false; !lineEnd; {
+			part, err := lines.ReadSlice('\n')
+			lineEnd = err == nil
+			if len(part) > 0 && !skip {
+				if _, err := w.Write(part); err != nil {
+					return ended, err
+				}
+				ended = lineEnd
+			}
+			switch {
+			case errors.Is(err, io.EOF):
+				return ended, nil
+			case err != nil && !errors.Is(err, bufio.ErrBufferFull):
+				return ended, err
+			}
+		}
 	}
-	last := make([]byte, 1)
-	if _, err := file.ReadAt(last, info.Size()-1); err != nil {
-		return false, err
-	}
-	return last[0] == '\n', nil
 }

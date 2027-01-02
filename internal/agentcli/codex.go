@@ -63,7 +63,7 @@ func init() {
 		},
 		Agent: &Driver{
 			Preflight:     checkCodexSkills,
-			SystemDir:     codexSystemDir,
+			SystemDirs:    []string{codexSystemDir},
 			Build:         codexCommand,
 			Read:          parseCodexStream,
 			Activities:    codexActivities,

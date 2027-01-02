@@ -956,6 +956,21 @@ func TestAgentRunReservedToolNames(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// grok gets each tool under a name that it takes, so two tools with one such
+// name fail, in a step of grok and in an entry of fallback.
+func TestAgentRunOneNameForTwoTools(t *testing.T) {
+	t.Parallel()
+
+	const dags = "prompt: hello, dags: [{ name: docs__find }, { name: docs-find }]"
+	const want = `the provider "grok" gets the tools "docs__find" and "docs-find" under one name, "docs-find"`
+	_, err := loadAgentRunStep(t, t.TempDir(), "{ provider: grok, "+dags+" }")
+	require.ErrorContains(t, err, "field 'with.dags[1]': "+want)
+	_, err = loadAgentRunStep(t, t.TempDir(), "{ provider: claude, "+dags+", fallback: [{ provider: grok }] }")
+	require.ErrorContains(t, err, want)
+	_, err = loadAgentRunStep(t, t.TempDir(), "{ provider: claude, "+dags+" }")
+	require.NoError(t, err)
+}
+
 // A step of codex with a skill cannot name a tool like a tool of its skills,
 // which the tool bridge serves. A step of codex with no skill can, and so can
 // a step of claude, whose CLI reads the skills itself.

@@ -48,6 +48,14 @@ func TestTelemetryUsage(t *testing.T) {
 		},
 		"codex end of stream": {cli: "codex", event: TelemetryEvent{Name: "codex.sse_event", Attrs: map[string]string{"event.kind": "response.completed", "model": "gpt-5.5", "duration_ms": "0"}}},
 		"codex stream event":  {cli: "codex", event: TelemetryEvent{Name: "codex.sse_event", Attrs: map[string]string{"event.kind": "response.output_text.delta"}}},
+		"grok request": {cli: "grok", ok: true,
+			event: TelemetryEvent{Name: "grok_code.api_request", Attrs: map[string]string{
+				"model": "grok-4.6", "input_tokens": "18630", "cache_read_tokens": "11008", "cache_creation_tokens": "12",
+				"output_tokens": "25", "reasoning_tokens": "20", "stop_reason": "end_turn", "duration_ms": "812",
+			}},
+			want: ir.ModelUsage{Model: "grok-4.6", Calls: 1, InputTokens: 18630, CachedInputTokens: 11008, CacheWriteTokens: 12, OutputTokens: 25, ReasoningTokens: 20},
+		},
+		"grok error": {cli: "grok", event: TelemetryEvent{Name: "grok_code.api_error", Attrs: map[string]string{"model": "grok-4.6", "status_code": "429"}}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

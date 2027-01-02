@@ -54,7 +54,7 @@ func init() {
 			Deliver:     copilotDeliver,
 		},
 		Agent: &Driver{
-			SystemDir:     copilotSystemDir,
+			SystemDirs:    []string{copilotSystemDir},
 			Build:         copilotCommand,
 			Read:          parseCopilotStream,
 			Watch:         copilotWatch,

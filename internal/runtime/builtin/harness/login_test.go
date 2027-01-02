@@ -29,6 +29,7 @@ var testAgents = ir.HarnessDefinitions{
 	"claude-other": {Agent: &ir.RegisteredAgent{CLI: "claude", Connection: "other", Model: "claude-sonnet-4-6"}},
 	"claude-empty": {Agent: &ir.RegisteredAgent{CLI: "claude"}},
 	"codex-work":   {Agent: &ir.RegisteredAgent{CLI: "codex", ConfigDir: "/srv/codex-work", Model: "gpt-5"}},
+	"grok-work":    {Agent: &ir.RegisteredAgent{CLI: "grok", ConfigDir: "/srv/grok-work"}},
 	"amp-work":     {Agent: &ir.RegisteredAgent{CLI: "amp"}},
 	"amp-personal": {Agent: &ir.RegisteredAgent{CLI: "amp"}},
 	"copilot-work": {Agent: &ir.RegisteredAgent{CLI: "copilot"}},
@@ -53,6 +54,7 @@ func TestHostLogin(t *testing.T) {
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 	host := []string{"PATH=/bin", "ANTHROPIC_API_KEY=host", "CLAUDE_CONFIG_DIR=/host", "CODEX_HOME=/host", "COPILOT_GITHUB_TOKEN=host", "COPILOT_PROVIDER_BASE_URL=host", "GEMINI_API_KEY=host",
+		"XAI_API_KEY=host", "GROK_AUTH=host", "GROK_AUTH_PATH=/host",
 		"ANTHROPIC_FOUNDRY_API_KEY=host", "OPENAI_FEDERATION_RULE_ID=host", "OPENAI_IDENTITY_TOKEN_FILE=host", "COPILOT_PROVIDER_API_KEY=host", "COPILOT_PROVIDER_BEARER_TOKEN=host"}
 	const noCopilotLogin = "copilot-personal has no login of its own: set connection in its entry of harnesses, " +
 		"or set its key with \"dagu agent set-key copilot-personal\", or give the step its API key in COPILOT_GITHUB_TOKEN"
@@ -148,6 +150,14 @@ func TestHostLogin(t *testing.T) {
 			agent: "gemini-work", entry: ir.RegisteredAgent{CLI: "gemini"}, step: []string{"GEMINI_API_KEY=own"},
 			err: "gemini-work has no login of its own: set connection in its entry of harnesses",
 		},
+		"config_dir of a CLI that takes a key after its login": {
+			agent: "grok-work", entry: ir.RegisteredAgent{CLI: "grok", ConfigDir: "/srv/work"},
+			want: map[string]string{"GROK_HOME": "/srv/work"},
+		},
+		"another credential after the login of the CLI": {
+			agent: "grok-work", entry: ir.RegisteredAgent{CLI: "grok"}, step: []string{"GROK_AUTH=own"},
+			err: "grok-work has no login of its own: set config_dir or connection in its entry of harnesses",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -164,7 +174,7 @@ func TestHostLogin(t *testing.T) {
 			require.NoError(t, err)
 			assert.Contains(t, env, "PATH=/bin")
 			got := map[string]string{}
-			for _, name := range slices.Concat(vars, cfg.cli.CredentialPartEnv) {
+			for _, name := range slices.Concat(vars, cfg.cli.LoginVars()) {
 				if value, _ := lookupEnv(env, name); value != "" {
 					got[name] = value
 				}
@@ -319,6 +329,7 @@ func TestAgentRunRegisteredAgent(t *testing.T) {
 
 	for name, tc := range map[string]struct{ cli, want string }{
 		"codex-work":   {cli: "codex", want: "run `codex login` with CODEX_HOME=/srv/codex-work as the user that runs Dagu"},
+		"grok-work":    {cli: "grok", want: "run `grok login` with GROK_HOME=/srv/grok-work as the user that runs Dagu"},
 		"claude-empty": {cli: "claude", want: "claude-empty has no login of its own: set config_dir or connection in its entry of harnesses"},
 	} {
 		t.Run(name, func(t *testing.T) {

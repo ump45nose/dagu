@@ -92,8 +92,7 @@ func TestRegisteredAgentErrors(t *testing.T) {
 		{"claude-work", "cli: claude, connection: Main", `field 'harnesses.claude-work.connection': "Main" must be up to 63 lowercase letters`},
 		{"copilot-work", "cli: copilot, config_dir: /srv/work", "field 'harnesses.copilot-work.config_dir': copilot keeps no login in a folder that Dagu can choose"},
 		{"amp-work", "cli: amp, connection: main", "field 'harnesses.amp-work.connection': adapter_missing"},
-		{"grok-work", "cli: grok", "field 'harnesses.grok-work.cli': a second login of grok cannot be kept apart from the one that it has; use provider: grok"},
-		{"antigravity-work", "cli: antigravity, connection: main", "field 'harnesses.antigravity-work.cli': a second login of antigravity cannot be kept apart"},
+		{"antigravity-work", "cli: antigravity, connection: main", "field 'harnesses.antigravity-work.cli': a second login of antigravity cannot be kept apart from the one that it has; use provider: antigravity"},
 		{"kiro-work", "cli: kiro", "field 'harnesses.kiro-work.cli': a second login of kiro cannot be kept apart"},
 		{"work", "cli: claude", "field 'harnesses.work': an entry with cli: claude has the name claude, or one that starts with claude-"},
 		{"codex-work", "cli: claude", "field 'harnesses.codex-work': an entry with cli: claude has the name claude"},
@@ -106,7 +105,7 @@ func TestRegisteredAgentErrors(t *testing.T) {
 		})
 	}
 
-	_, err := loadWithBase(t, "", "harnesses:\n  grok: {cli: grok, model: grok-code}\nsteps:\n  - run: echo\n")
+	_, err := loadWithBase(t, "", "harnesses:\n  kiro: {cli: kiro, model: opus}\nsteps:\n  - run: echo\n")
 	require.NoError(t, err, "the name of the CLI keeps its login")
 }
 

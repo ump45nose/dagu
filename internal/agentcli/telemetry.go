@@ -10,8 +10,9 @@ import (
 )
 
 // Telemetry has a CLI on its own sign-in export a log event for each of its
-// model requests over OTLP/HTTP in JSON, to a loopback receiver of the
-// attempt that reads the usage of each (Spec 093 "Runs").
+// model requests over OTLP/HTTP, to a loopback receiver of the attempt that
+// reads the usage of each (Spec 093 "Runs"). The receiver takes JSON and
+// protobuf, uncompressed or in gzip.
 type Telemetry struct {
 	// Environ, when set, returns the variables that send the CLI's log
 	// events to endpoint, the URL of the receiver's logs.

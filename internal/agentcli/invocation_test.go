@@ -128,6 +128,8 @@ func TestArgOptions(t *testing.T) {
 	assert.ErrorContains(t, codex.ArgConflict("--config"), `option_conflict: option "--config" changes`)
 	// --provider would replace the provider dagu of the connection.
 	assert.Equal(t, []string{"--provider"}, ModelConnection{Provider: "pi", Name: "openai"}.ConflictingArgs([]string{"--provider", "other"}))
+	// A project that grok trusts can choose another route.
+	assert.Equal(t, []string{"--trust", "--trust-folder"}, ModelConnection{Provider: "grok", Name: "openai"}.ConflictingArgs([]string{"--trust", "--trust-folder", "--rules=x"}))
 	// An adapter that lists no option leaves every argument alone.
 	assert.Empty(t, ModelConnection{Provider: "gemini"}.ConflictingArgs(args))
 
@@ -142,6 +144,9 @@ func TestArgOptions(t *testing.T) {
 	assert.ErrorContains(t, codexCLI.WorkDirArgsError([]string{"-C", "/tmp"}), `short option "-C"`)
 	assert.NoError(t, codexCLI.WorkDirArgsError([]string{"--json", "--cd-x", "-"}))
 	assert.NoError(t, registry["claude"].Harness.WorkDirArgsError(args))
+	grokCLI := registry["grok"].Harness
+	assert.ErrorContains(t, grokCLI.WorkDirArgsError([]string{"--workspace=/tmp"}), "args cannot hold --workspace")
+	assert.NoError(t, grokCLI.WorkDirArgsError([]string{"--", "--workspaces"}))
 }
 
 func TestWorkDirOptions(t *testing.T) {
@@ -164,6 +169,8 @@ func TestWorkDirOptions(t *testing.T) {
 		})
 	}
 
+	assert.EqualError(t, registry["grok"].Harness.WorkDirOptionsError(map[string]any{"workspace": "../other"}),
+		"harness: with skills, option --workspace is not allowed in this form; use step working_dir")
 	assert.NoError(t, registry["claude"].Harness.WorkDirOptionsError(map[string]any{"cd=../other": true}))
 	for _, key := range []string{ir.HarnessArgsKey, "acp_permission"} {
 		inv := Invocation{WorkDirOption: optionName(key)}

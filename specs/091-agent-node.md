@@ -112,8 +112,8 @@ The step has `action: agent.run`. Its `with` takes these keys:
 | `max_tool_calls` | integer | The most calls through the tool bridge in one attempt. See [Limits on turns and tool calls](#limits-on-turns-and-tool-calls). |
 | `fallback` | list | Other providers to try after a failed attempt. See [Fallback](#fallback). |
 | `session`, `session_config` | string, list | The session that an ACP agent continues, and its settings. See [Text agents and ACP agents](#text-agents-and-acp-agents). |
-| `chat`, `ask_user` | boolean | Let a person talk with the agent, or answer its questions, as in [Spec 114](114-agent-conversations.md#chat-steps). Only `antigravity`, `claude`, `codex` and `kimi` take them. |
-| `conversation` | string | The name of a conversation that several steps share, as in [Spec 114](114-agent-conversations.md#conversations-across-steps). Only `antigravity`, `claude`, `codex` and `kimi` take it. |
+| `chat`, `ask_user` | boolean | Let a person talk with the agent, or answer its questions, as in [Spec 114](114-agent-conversations.md#chat-steps). Only `antigravity`, `claude`, `codex`, `grok` and `kimi` take them. |
+| `conversation` | string | The name of a conversation that several steps share, as in [Spec 114](114-agent-conversations.md#conversations-across-steps). Only `antigravity`, `claude`, `codex`, `grok` and `kimi` take it. |
 
 An unknown key, a repeated key or a value of the wrong type is a validation error that names the key.
 
@@ -146,8 +146,8 @@ agents. The name decides how Dagu works with the agent:
 
 | Name | Kind of agent |
 | --- | --- |
-| `antigravity`, `claude`, `cline`, `codex`, `copilot`, `deepseek`, `droid`, `gemini`, `goose`, `kilo`, `kimi`, `opencode`, `pi`, `qwen` | [Driven provider](#driven-providers) |
-| `aider`, `amp`, `cursor`, `grok`, `kiro`, `omp` | [Text agent](#text-agents-and-acp-agents) |
+| `antigravity`, `claude`, `cline`, `codex`, `copilot`, `deepseek`, `droid`, `gemini`, `goose`, `grok`, `kilo`, `kimi`, `opencode`, `pi`, `qwen` | [Driven provider](#driven-providers) |
+| `aider`, `amp`, `cursor`, `kiro`, `omp` | [Text agent](#text-agents-and-acp-agents) |
 | An entry of `harnesses` with `cli`, a [registered agent](067-harness.md#registered-agents) | That of its CLI |
 | An entry of `harnesses` with `binary` and no `protocol` | [Text agent](#text-agents-and-acp-agents) |
 | An entry of `harnesses` with `protocol: acp` | [ACP agent](#text-agents-and-acp-agents) |
@@ -208,7 +208,7 @@ Dagu knows a driven provider well enough to control it. In each attempt, a drive
 
 - runs the task without a terminal and ends by itself
 - ignores the user's own setup of the CLI: its settings, instructions, MCP servers and skills. Without a
-  model connection, `antigravity`, `claude` and `codex` use only the [sign-in](#model) of the user.
+  model connection, `antigravity`, `claude`, `codex` and `grok` use only the [sign-in](#model) of the user.
 - gives the agent only the tools that the step names. Any other tool of the CLI writes no file, runs
   no command and opens no connection.
 - reports the result, each tool call and how the attempt ended
@@ -283,11 +283,11 @@ which apply when the step sets none. It never uses `llm.connection`.
 
 With no connection from any of these places:
 
-- `antigravity`, `claude` and `codex` run on the sign-in that the CLI has on the host.
+- `antigravity`, `claude`, `codex` and `grok` run on the sign-in that the CLI has on the host.
   [Spec 093](093-model-connections.md#the-own-sign-in-with-agentrun) defines what such a step needs.
 - Any other driven provider and `aider` fail validation with `connection_required`. This includes `copilot`
-  and `droid`, also when they have an [agent key](067-harness.md#agent-keys), and `antigravity`, `claude` and
-  `codex` in a sandbox.
+  and `droid`, also when they have an [agent key](067-harness.md#agent-keys), and `antigravity`, `claude`, `codex`
+  and `grok` in a sandbox.
 - A registered agent such as `claude-work` runs on a [login of its own](067-harness.md#the-login-of-an-agent).
   Without one, its attempt fails with `auth_required`.
 
@@ -418,6 +418,7 @@ allows:
 | `droid` | Yes | Yes | Yes | No |
 | `gemini` | Yes | Yes | Only together | Yes |
 | `goose` | No | No | Yes | No |
+| `grok` | Yes | Yes | Only together | Yes |
 | `kilo` | Yes | Yes | Only together | Yes |
 | `kimi` | Yes | Yes | Yes | Yes |
 | `opencode` | Yes | Yes | Only together | Yes |
@@ -468,12 +469,16 @@ a validation error.
 An agent CLI can also limit the length of a tool name. A DAG tool or an MCP tool with a longer name
 fails the step when it starts. The error gives the limit.
 
-`kimi` keeps one `_` where the name of a tool has several in a row: it gets `docs__search` as `docs_search`. Only
-the model sees this name, so use it where a prompt tells the agent which tool to call. Everywhere else, such as
-in `unattended`, in the [list of tool calls](#list-of-tool-calls) and in the logs, the tool has its own name.
-When `kimi` would get two tools under one name, such as `a__b` and `a_b`, or `ask__user` and the
-[question tool](114-agent-conversations.md#chat-steps) `ask_user`, validation fails for DAG tools, and the step
-fails at its start for MCP tools. The error names both.
+`grok` and `kimi` do not accept every name of a tool:
+
+- `grok` gets `-` in place of each `__`, and of a `_` at the start: `docs__search` is `docs-search`.
+- `kimi` keeps one `_` where a name has several in a row: `docs__search` is `docs_search`.
+
+Only the model sees such a name, so use it where a prompt tells the agent which tool to call. Everywhere else,
+such as in `unattended`, in the [list of tool calls](#list-of-tool-calls) and in the logs, the tool has its own
+name. When the CLI would get two tools under one name, validation fails for DAG tools, and the step fails at its
+start for MCP tools. The error names both. With `kimi`, this happens to `a__b` and `a_b`, and to `ask__user` and the
+[question tool](114-agent-conversations.md#chat-steps) `ask_user`.
 
 **Record.** The run keeps the list of the tools that the agent was offered, and links each call to
 its child run.
@@ -493,7 +498,7 @@ where a step that reaches the limit still succeeds. With no value, Dagu sets no 
 
 The providers do not count turns in the same way, so leave some room:
 
-- `claude`, `gemini`, `goose` and `qwen` count their own turns.
+- `claude`, `gemini`, `goose`, `grok` and `qwen` count their own turns.
 - For every other driven provider, Dagu counts the model requests, so the step needs a model
   connection. A request that the CLI sends again after a failure counts too.
 - With `cline`, `deepseek`, `droid`, `kilo`, `kimi` and `pi`, a request in which the CLI shortens its
@@ -534,7 +539,7 @@ A workflow that uses one of these providers can meet the limits of this section.
 These conditions fail the attempt before the agent starts:
 
 - **System-wide configuration.** An administrator can set up `antigravity`, `codex`, `copilot`, `droid`,
-  `gemini`, `goose`, `kilo`, `kimi` and `opencode` for every user of a host. Such a configuration can override what
+  `gemini`, `goose`, `grok`, `kilo`, `kimi` and `opencode` for every user of a host. Such a configuration can override what
   the step asks for, so each attempt fails while it exists. The error names the file. An agent in a
   sandbox does not read the configuration of the host, so it does not matter there.
 - **`goose` on Windows.** It does not run there.
@@ -547,11 +552,12 @@ the host, also on Windows. When the host has none, each attempt downloads it fro
 ### Files that the built-in tools reach
 
 With `kilo` and `opencode`, the file tools stay in the working directory, or in the Git repository
-that holds it. With `antigravity`, `codex` and `goose`, `write` and `edit` can change every file that the
-Dagu user can change, and `read` of `antigravity` reads every file that this user can read. For the other
-providers, this spec gives no guarantee.
+that holds it. With `antigravity`, `codex`, `goose` and `grok`, `write` and `edit` can change every file that the
+Dagu user can change. `read` of `antigravity`, and `read` and `search` of `grok`, also reach every file that
+this user can read. For the other providers, this spec gives no guarantee.
 
-`kilo` also refuses to read `.env` files. `kimi` refuses to read and to change files that often hold
+`grok` refuses to change files that a program runs or loads as its settings, such as those of `.git/hooks` and
+`.claude`. `kilo` also refuses to read `.env` files. `kimi` refuses to read and to change files that often hold
 a secret, such as `.env` and SSH keys. `cline` saves a copy of the working directory, with its
 untracked files, in the Git repository that holds the directory.
 
@@ -572,6 +578,10 @@ matches, and these CLIs have rules of their own:
 - `codex` accepts `*` only at the end of a pattern, and no quote or backslash. Another pattern fails
   the attempt. A command that a pattern allows can use every file and network that the Dagu user can
   reach.
+- `grok` also lets a command have more arguments than its pattern. It can run a command that it knows to be
+  read-only, and `mkdir` and `touch`, although no pattern allows it. Write a pattern of `allow` without quotes,
+  since one with a quoted argument can allow nothing. `grok` refuses a command that writes its output to a file with
+  `>`, or that holds a variable or `$(...)`, also when a pattern matches it.
 - `qwen` accepts no comma in a pattern. A pattern with one fails the attempt. It also refuses a
   command that it takes for a file change, unless `edit` is on.
 - With `kimi`, a `*` of `allow` stands for no text with an operator of the shell, a `$` or a line end, since
@@ -604,9 +614,10 @@ parameter or from another step, and with what Dagu adds to the
 [prompt of a step that runs again](#prompt-of-a-step-that-runs-again):
 
 - `antigravity` turns a first-level heading of `system` into a tag: the model gets `<Role>` for `# Role`.
-- `cline`, `gemini` and `qwen` read `@<path>` in the prompt as a file, and give the model its content.
-  `cline` does so even when the step turns on no built-in tool.
-- `gemini` and `qwen` can run a prompt that starts with `/` as a command of the CLI. `cline` does so
+- `cline`, `gemini`, `grok` and `qwen` read `@<path>` in the prompt as a file, and give the model its content.
+  `cline` does so even when the step turns on no built-in tool. `grok` does so only with `read`, `search` or
+  `shell`.
+- `gemini`, `grok` and `qwen` can run a prompt that starts with `/` as a command of the CLI. `cline` does so
   for `/team`.
 - `gemini` reads a word of `system` or of the skill list that starts with `@` as a file to include,
   unless the word is in backticks.
@@ -629,6 +640,9 @@ With `antigravity` and `kilo`, `system` replaces the main instructions of the CL
   then works without the tools of `dags`, `mcp_servers` and `skills`, and Dagu cannot tell.
 - `gemini` accepts a prompt of up to 8 MiB. A longer one fails the attempt.
 - `cline` ends a call of a DAG tool or an MCP tool after one hour.
+- `grok` waits two seconds for the tool bridge and the MCP gateway when it starts. On a host that is too busy to
+  answer in that time, the agent starts without their tools, and gets them once they answer. When it ends before
+  that, the attempt fails.
 - `qwen` needs a model with extended thinking when it uses the protocol `anthropic-messages`
   ([Spec 093](093-model-connections.md#choosing-the-protocol)).
 - `qwen` can repeat a rate-limited request for ten minutes or more before the attempt fails. Set
@@ -689,7 +703,7 @@ it wrote and DAGs that it started.
 
 ## Live progress
 
-While `antigravity`, `claude`, `codex` or `kimi` works, the stderr of the step shows each message of the agent
+While `antigravity`, `claude`, `codex`, `grok` or `kimi` works, the stderr of the step shows each message of the agent
 and each tool call that the CLI reports, on the host and in a sandbox:
 
 ```text
@@ -704,7 +718,7 @@ The lines are those of [Spec 067](067-harness.md#live-progress), with these rule
 
 - A tool of the tool bridge or of an MCP server has its name in the
   [list of tool calls](#list-of-tool-calls), such as `docs__search`.
-- `antigravity`, `claude` and `kimi` show a built-in tool under its own name, such as `run_command` or `Bash`.
+- `antigravity`, `claude`, `grok` and `kimi` show a built-in tool under its own name, such as `run_command` or `Bash`.
   `codex` shows it as `shell`, `write` or `edit`, and names a file by its whole path.
 - `codex` can fail to report a call. The [list of tool calls](#list-of-tool-calls) still has each call of
   the tool bridge and of an MCP server.
@@ -726,7 +740,7 @@ stdout of the step. A later step reads it as it reads the stdout of any step, fo
 
 The complete output of the CLI, with every message and tool call, goes to a file beside the stdout
 log. Its name ends in `.stream.jsonl`. Dagu masks secrets in the file, and removes it with the logs
-of the run.
+of the run. The file holds no text that the agent was still writing when it was killed.
 
 ### Typed result
 
@@ -752,7 +766,7 @@ closed. Validation checks that:
 
 `format` is only a note for the agent. A property with no type, such as `{}`, accepts any value.
 
-**How the agent gets the schema.** `antigravity`, `claude`, `codex`, `goose` and `qwen` accept a schema
+**How the agent gets the schema.** `antigravity`, `claude`, `codex`, `goose`, `grok` and `qwen` accept a schema
 directly, but `antigravity` not in a [conversation](114-agent-conversations.md).
 With `codex`, list every property in `required`: a model API can refuse a schema that leaves one out.
 

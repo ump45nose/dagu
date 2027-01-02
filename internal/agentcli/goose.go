@@ -52,11 +52,11 @@ func init() {
 			MaxToolName: gooseMaxToolName,
 		},
 		Agent: &Driver{
-			Preflight: checkGooseWindows,
-			SystemDir: gooseSystemDir,
-			Build:     gooseCommand,
-			Read:      parseGooseStream,
-			System:    true,
+			Preflight:  checkGooseWindows,
+			SystemDirs: []string{gooseSystemDir},
+			Build:      gooseCommand,
+			Read:       parseGooseStream,
+			System:     true,
 			// goose has no tool that reads or searches files, and its shell
 			// tool takes no command patterns of Spec 090.
 			Tools:  &gooseTools,

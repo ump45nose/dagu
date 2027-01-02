@@ -93,8 +93,8 @@ The step has `action: harness.run`. Its `with` takes these keys:
 | `acp_permission` | string | How Dagu answers when an ACP agent asks for permission. See [Permissions](#permissions). |
 | `session`, `session_config` | string, list | The session that an ACP agent continues, and its settings. See [Session continuation](#session-continuation). |
 | `managed` | boolean | Whether `opencode` runs on a server that Dagu manages. See [Managed OpenCode](#managed-opencode). |
-| `chat`, `ask_user` | boolean | Let a person talk with the agent, or answer its questions, as in [Spec 114](114-agent-conversations.md#chat-steps). `claude` takes them, and `antigravity` and `kimi` on a model connection. |
-| `conversation` | string | The name of a conversation that several steps share, as in [Spec 114](114-agent-conversations.md#conversations-across-steps). `claude` takes it, and `antigravity` and `kimi` on a model connection. |
+| `chat`, `ask_user` | boolean | Let a person talk with the agent, or answer its questions, as in [Spec 114](114-agent-conversations.md#chat-steps). `claude` and `grok` take them, and `antigravity` and `kimi` on a model connection. |
+| `conversation` | string | The name of a conversation that several steps share, as in [Spec 114](114-agent-conversations.md#conversations-across-steps). `claude` and `grok` take it, and `antigravity` and `kimi` on a model connection. |
 
 Any other key is an option for the agent CLI, in a [deprecated form](#options-as-keys-deprecated).
 
@@ -199,7 +199,7 @@ The step `fix` uses the login in the folder `~/.claude-work`. The step `review` 
 | --- | --- |
 | `cli` | Required. The [built-in CLI](#choosing-a-provider) of the agent. |
 | `connection` | The model connection that is the login of the agent, for a CLI that [can use one](093-model-connections.md#clis). |
-| `config_dir` | The [folder of the login](#the-folder-of-a-login) on the host, for `claude` and `codex`. |
+| `config_dir` | The [folder of the login](#the-folder-of-a-login) on the host, for `claude`, `codex` and `grok`. |
 | `model`, `effort` | The [model and the effort](#model-and-effort) of a step that does not set them. |
 
 Each value is literal: a reference such as `${NAME}` is a validation error. So is any other key, since
@@ -211,7 +211,7 @@ in `dagu sandbox sign-in claude-work` ([Spec 117](117-sandbox.md#sign-in-for-a-n
 a validation error.
 
 An entry with the name of the CLI itself, such as `claude`, sets the model, the effort or the login of the
-agent `claude`. `antigravity`, `cursor`, `grok`, `kiro` and `omp` take no other name, because Dagu
+agent `claude`. `antigravity`, `cursor`, `kiro` and `omp` take no other name, because Dagu
 cannot keep a second login of them apart from the one that they have. `cursor` and `kiro` read a key
 from a variable, but can use that login before the key. `antigravity` always keeps its sign-in in the home
 directory.
@@ -245,12 +245,13 @@ know the connections of a run before it starts.
 
 #### The folder of a login
 
-`config_dir` is the folder that the CLI finds in `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Sign the CLI in there
-once, on each host that runs the step, as the user that runs Dagu:
+`config_dir` is the folder that the CLI finds in `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`. Sign the CLI
+in there once, on each host that runs the step, as the user that runs Dagu:
 
 ```sh
 CLAUDE_CONFIG_DIR=~/.claude-work claude auth login
 CODEX_HOME=~/.codex-work codex login
+GROK_HOME=~/.grok-work grok login
 ```
 
 - `~` at the start is the home directory of the user that runs Dagu.
@@ -596,11 +597,13 @@ These variables count as a login of the workflow, unless they are empty:
 
 | CLI | Variables |
 | --- | --- |
-| `claude`, `codex` | Those of [Spec 117](117-sandbox.md#which-access-a-cli-uses). `HOME` counts only there. With `agent.run`, only the variables of the folder count, since the step runs on a [sign-in](093-model-connections.md#the-own-sign-in-with-agentrun) and never on a key. |
+| `claude`, `codex`, `grok` | Those of [Spec 117](117-sandbox.md#which-access-a-cli-uses). `HOME` counts only there. With `agent.run`, only the variables of the folder count, since the step runs on a [sign-in](093-model-connections.md#the-own-sign-in-with-agentrun) and never on a key. |
 | `amp` | `AMP_API_KEY` |
 | `copilot` | `COPILOT_GITHUB_TOKEN`. Also `COPILOT_PROVIDER_BASE_URL` and `COPILOT_PROVIDERS_CONFIG`, which choose another model provider. |
 | `droid` | `FACTORY_API_KEY` |
 
+- For an agent such as `grok-work`, only `GROK_HOME` and `GROK_AUTH_PATH` count, because `grok` prefers its stored login
+  to a key or a token. So a key alone could run the agent on the login of `grok`.
 - `GH_TOKEN` and `GITHUB_TOKEN` do not count for `copilot`, because steps often set them for the tools of the agent.
   The agent `copilot` can still find a login in them by itself, when Dagu keeps no key for it.
 - A variable that the CLI reads only with one of these does not count alone. For `copilot`, it is
@@ -933,19 +936,26 @@ you trust.
 `mcp_servers` gives the agent the tools of MCP servers, through the MCP gateway.
 [Spec 095](095-mcp-servers.md#the-key-mcp_servers) defines the entries and the rules for tools that change something.
 
-It works with `claude`, with `antigravity` and `kimi` on a [model connection](093-model-connections.md), and with
-a local ACP agent. Any other provider, also in `fallback`, is a validation error, and so are `antigravity` and
-`kimi` without a connection. These rules apply to `antigravity`, `claude` and `kimi`:
+It works with `claude` and `grok`, with `antigravity` and `kimi` on a [model connection](093-model-connections.md),
+and with a local ACP agent. Any other provider, also in `fallback`, is a validation error, and so are `antigravity`
+and `kimi` without a connection. These rules apply to `antigravity`, `claude`, `grok` and `kimi`:
 
 - It sees no other MCP server, such as one of the user's own setup. `antigravity` still sees those of the
-  project, and `mcp_servers` approves none of their tools. One with the name of the gateway does not replace it.
+  project, and `grok` on its own sign-in those of its own setup. `mcp_servers` approves none of their tools, but a
+  [sandbox](117-sandbox.md#permissions-with-harnessrun) approves every tool. One with the name of the gateway does not
+  replace it.
 - It can call each tool that the gateway offers without asking.
 - The step cannot pass options that set its MCP servers or its tool permissions, such as `--mcp-config` or
-  `--allowedTools` of `claude`, or `--agent` of `antigravity` and `kimi`. Nor can it pass short options in `args`,
-  since Dagu cannot tell what they mean. Both are validation errors, also for a step with `ask_user`.
+  `--allowedTools` of `claude`, or `--agent` of `antigravity`, `grok` and `kimi`. Nor can it pass short options in
+  `args`, since Dagu cannot tell what they mean. Both are validation errors, also for a step with `ask_user`.
 - The step can pass the option that approves every tool, `--dangerously-skip-permissions` of `antigravity` and
-  `claude`. With `antigravity`, it also approves the tools of the project's MCP servers. The gateway still refuses
-  a tool that `unattended` does not name.
+  `claude`, or `--always-approve` of `grok`. With `antigravity`, it also approves the tools of the project's MCP
+  servers, and with `grok` those of its own setup. `grok` also takes `--allow` and `--deny`, which a step needs to let
+  the agent run some commands. A `--deny` can take away a tool of the gateway. The gateway still refuses a tool that
+  `unattended` does not name.
+- `grok` runs as its default agent, since Dagu gives it the gateway in an agent file. An agent that the settings of
+  the user name does not apply to such a step. The variable `GROK_AGENT` in the `env` of the step or of the DAG
+  is a validation error.
 
 **When the agent does not reach the gateway.** An agent that ends normally, but never connected to the
 gateway, worked without its tools. Such a step fails with `gateway_unavailable`.
@@ -1077,7 +1087,7 @@ match the schema as it is.
 
 ### Live progress
 
-While `antigravity`, `claude` or `kimi` works, the stderr of the step shows what the agent says and does:
+While `antigravity`, `claude`, `grok` or `kimi` works, the stderr of the step shows what the agent says and does:
 
 ```text
 I look at the tests first.
@@ -1096,22 +1106,34 @@ Model request failed (429 rate_limit): retry 1 of 10 in 2.4s
   `kimi` tells neither, and can report several calls together, once the first of them ends.
 - With `antigravity`, a failed call has the second line too. The start of a subagent is one line with its task,
   and the CLI tells nothing else about it.
+- With `grok`, a failed call has the second line too. What a subagent does is left out.
 - Secrets are masked, as in every log.
 
 The stdout of the step holds only the final answer, and arrives when the agent ends. With `antigravity`, it holds
 every message of the agent, as the CLI prints them without the progress. When `claude` ends without an answer,
 for example at its limit of turns, the stdout holds the reason. With `antigravity` and `kimi`, it is then empty.
+The answer of `grok` is each of its messages, with an empty line between them. When it ends without an answer, the
+stdout holds the messages before, and the stderr the reason.
 When `antigravity` ends in the middle of its answer, the step fails.
 The web UI shows the stderr of a running step while its stdout is empty, so a person sees the progress
 and then the answer.
 
 **Turning it off.** A pattern of `fail_on.output` also matches the progress. To match only the answer of
-`claude`, pass `args: ["--output-format", "text"]`. Any output format that the step chooses turns the progress
-off. With `claude`, so does a short option in `args`, such as `-c`, since Dagu cannot tell what it means.
+`claude` or `grok`, pass `args: ["--output-format", "text"]`. Any output format that the step chooses turns the
+progress off. With `claude` and `grok`, so does a short option in `args`, such as `-c`, since Dagu cannot tell what
+it means.
 
 With `text`, `kimi` prints each message of the agent, with a bullet and indented lines, and not only the
 answer. So match its answer in a later step. For the same reason, Dagu takes the answer from the events of
 `kimi` in a container too, unless the step chooses an output format.
+
+**Answers of `grok` after work in the background.** The end of a command or a subagent that `grok` left running in
+the background can wake the agent, which then answers again. `grok` does not tell where this answer starts when the
+agent calls no tool before it. So it follows the one before it with nothing between them. With
+`args: ["--output-format", "text"]`, the step has the empty line.
+
+The progress of `grok` needs Grok Build 1.0.97 or later. An older version fails, since it does not know the format
+`stream-json`.
 
 For another provider, and for an agent in a container, the stderr holds what the CLI writes there. An
 `agent.run` step has its own rules ([Spec 091](091-agent-node.md#live-progress)).

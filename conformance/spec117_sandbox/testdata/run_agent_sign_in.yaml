@@ -9,6 +9,7 @@ harnesses:
   claude-work: { cli: claude }
   codex-work: { cli: codex }
   codex-none: { cli: codex }
+  grok-work: { cli: grok }
 steps:
   # A person signed codex in in the named sandbox.
   - id: own_sign_in
@@ -24,3 +25,6 @@ steps:
     depends: own_sign_in
     action: harness.run
     with: { provider: codex-none, prompt: Fix the tests., fallback: [{ provider: codex-work }] }
+  - id: grok_work
+    action: harness.run
+    with: { provider: grok-work, prompt: Fix the tests. }

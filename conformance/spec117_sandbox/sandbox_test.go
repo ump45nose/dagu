@@ -339,13 +339,13 @@ func TestSandboxSignInsNone(t *testing.T) {
 	env := []string{"DAGU_HOME=" + filepath.Join(t.TempDir(), "dagu")}
 	list := dagu.RunWithEnv(env, "sandbox", "sign-in")
 	list.ExpectExitCode(0)
-	list.ExpectStdout("CLI          SIGNED IN\nantigravity  no\nclaude       no\ncodex        no\n")
+	list.ExpectStdout("CLI          SIGNED IN\nantigravity  no\nclaude       no\ncodex        no\ngrok         no\n")
 	signOut := dagu.RunWithEnv(env, "sandbox", "sign-out", "claude")
 	signOut.ExpectExitCode(1)
 	signOut.ExpectStderrContains("claude has no sign-in")
 	unknown := dagu.RunWithEnv(env, "sandbox", "sign-in", "amp")
 	unknown.ExpectExitCode(1)
-	unknown.ExpectStderrContains(`"amp" is no agent CLI that Dagu signs in; these are antigravity, claude, codex`)
+	unknown.ExpectStderrContains(`"amp" is no agent CLI that Dagu signs in; these are antigravity, claude, codex, grok`)
 }
 
 // On an install of Dagu that does not carry the programs of sandboxes, here

@@ -127,6 +127,7 @@ var testCLIs = map[string]testCLI{
 	"codex":       {protocol: connection.ProtocolOpenAIResponses, auth: connection.AuthBearer, configEnv: "CODEX_HOME"},
 	"gemini":      {protocol: connection.ProtocolGeminiGenerateContent, auth: connection.AuthXGoogAPIKey, configEnv: "GEMINI_CLI_HOME"},
 	"goose":       {protocol: connection.ProtocolAnthropicMessages, auth: connection.AuthXAPIKey, configEnv: "GOOSE_PATH_ROOT"},
+	"grok":        {protocol: connection.ProtocolOpenAIResponses, auth: connection.AuthBearer, configEnv: "GROK_HOME"},
 	"kimi":        {protocol: connection.ProtocolOpenAIResponses, auth: connection.AuthBearer, configEnv: "KIMI_CODE_HOME"},
 	// opencode keeps its login below XDG_DATA_HOME, a folder of the
 	// attempt.

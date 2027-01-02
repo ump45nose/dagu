@@ -145,7 +145,7 @@ func TestSandboxAgent(t *testing.T) {
 
 // Dagu adds the vendor's build of a CLI that a sandbox lacks, once for the
 // host: the build for glibc to an image with glibc, the static builds of
-// codex and goose, and the build for musl to an image with musl. An entry of
+// codex, goose, and grok, and the build for musl to an image with musl. An entry of
 // harnesses that names the program of such a CLI gets the build too. Each
 // starts. goose run takes no --version, so goose shows its help instead.
 // A shell of dagu sandbox shell, and one of the terminal of the UI, then
@@ -170,6 +170,7 @@ func TestSandboxAgentBuilds(t *testing.T) {
 		"codex":         "codex-cli-exec 0.180.0",
 		"copilot":       "GitHub Copilot CLI 1.0.129",
 		"goose":         "Usage: goose run",
+		"grok":          "grok 1.0.122",
 		"opencode":      "2.6.7",
 	} {
 		s := steps[name]

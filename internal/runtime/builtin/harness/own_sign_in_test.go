@@ -216,6 +216,10 @@ func TestAgentRunOwnSignInFailure(t *testing.T) {
 			provider: "codex", stream: `{"type":"turn.failed","error":{"message":"You’ve hit your usage limit."}}`,
 			kind: ir.AgentKindRateLimited, exitCode: 75,
 		},
+		"grok signed out": {
+			provider: "grok", stream: `{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["Not signed in. To authenticate without a browser, run:\n  grok login --device-code"]}`,
+			kind: ir.AgentKindAuthRequired, exitCode: 77, want: "run `grok login` with GROK_HOME=",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -223,7 +227,7 @@ func TestAgentRunOwnSignInFailure(t *testing.T) {
 			step.ExecutorConfig.Config["model"] = "m"
 			userHome := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(userHome, "auth.json"), nil, 0o600))
-			run, err := setUpStep(t, tc.provider, step, nil, runtime.WithEnvVars("CODEX_HOME="+userHome))
+			run, err := setUpStep(t, tc.provider, step, nil, runtime.WithEnvVars("CODEX_HOME="+userHome, "GROK_HOME="+userHome))
 			require.NoError(t, err)
 			_, done := run.start(t, run.ctx)
 			run.finish(t, tc.stream, "1")
@@ -326,6 +330,7 @@ func TestAgentRunOwnSignInVariableSecret(t *testing.T) {
 		"claude home": {provider: "claude", variable: "HOME"},
 		"codex":       {provider: "codex", variable: "CODEX_HOME"},
 		"codex home":  {provider: "codex", variable: "HOME"},
+		"grok":        {provider: "grok", variable: "GROK_AUTH_PATH"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -335,7 +340,7 @@ func TestAgentRunOwnSignInVariableSecret(t *testing.T) {
 			step := agentRunStepOf(tc.provider, ir.AgentRun{Prompt: "Review."})
 			step.ExecutorConfig.Config["model"] = "m"
 			run, err := setUpStep(t, tc.provider, step, nil,
-				runtime.WithEnvVars("HOME="+t.TempDir(), "CLAUDE_CONFIG_DIR=", "CODEX_HOME=", tc.variable+"="+folder), runtime.WithSecrets([]string{"TOKEN=" + secret}))
+				runtime.WithEnvVars("HOME="+t.TempDir(), "CLAUDE_CONFIG_DIR=", "CODEX_HOME=", "GROK_HOME=", tc.variable+"="+folder), runtime.WithSecrets([]string{"TOKEN=" + secret}))
 			require.NoError(t, err)
 			run.exit(t, "0") // Ends a CLI that starts anyway.
 

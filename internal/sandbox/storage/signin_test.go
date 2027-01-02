@@ -40,7 +40,7 @@ func TestSignIns(t *testing.T) {
 		}
 		return got
 	}
-	assert.Equal(t, map[string]bool{"antigravity": false, "claude": false, "codex": false}, signedIn(defaultNamespace))
+	assert.Equal(t, map[string]bool{"antigravity": false, "claude": false, "codex": false, "grok": false}, signedIn(defaultNamespace))
 
 	claude, err := storage.SignInDir(host, defaultNamespace, "claude")
 	require.NoError(t, err)
@@ -52,7 +52,7 @@ func TestSignIns(t *testing.T) {
 	assert.False(t, signedIn(defaultNamespace)["claude"], "a link to the credential")
 	require.NoError(t, os.Remove(credentials))
 	require.NoError(t, os.WriteFile(credentials, []byte("{}"), 0o600))
-	assert.Equal(t, map[string]bool{"antigravity": false, "claude": true, "codex": false}, signedIn(defaultNamespace))
+	assert.Equal(t, map[string]bool{"antigravity": false, "claude": true, "codex": false, "grok": false}, signedIn(defaultNamespace))
 	assert.False(t, signedIn(ops)["claude"], "another namespace")
 
 	require.ErrorIs(t, storage.SignOut(ctx, host, defaultNamespace, "codex"), storage.ErrNotFound)

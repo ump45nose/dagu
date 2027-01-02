@@ -92,7 +92,7 @@ func (at *cliAttempt) login(env []string, place loginPlace) ([]string, error) {
 	case !agent.Named() && place.configDir == "":
 		return env, nil
 	}
-	env = agentcli.StepLogin(env, slices.Concat(place.vars, agent.CLI.CredentialPartEnv), at.stepEnv)
+	env = agentcli.StepLogin(env, slices.Concat(place.vars, agent.CLI.LoginVars()), at.stepEnv)
 	if place.configDir != "" {
 		folder, err := expandHome(place.configDir)
 		if err != nil {

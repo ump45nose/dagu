@@ -4524,6 +4524,36 @@ steps:
 `,
 		},
 		{
+			name:  "StepEnv",
+			field: "env",
+			want:  "option_conflict: the variable GROK_AGENT",
+			yaml: `
+steps:
+  - action: harness.run
+    env:
+      - GROK_AGENT: dummy-secret
+    with:
+      provider: grok
+      prompt: Review this repository
+      mcp_servers: [github]
+`,
+		},
+		{
+			name:  "DAGEnv",
+			field: "dag.env",
+			want:  "option_conflict: the variable GROK_AGENT",
+			yaml: `
+env:
+  - GROK_AGENT: dummy-secret
+steps:
+  - action: harness.run
+    with:
+      provider: grok
+      prompt: Review this repository
+      mcp_servers: [github]
+`,
+		},
+		{
 			name:  "InStepFallback",
 			field: "with.fallback[0].mcp_servers",
 			want:  "declare mcp_servers on the harness.run step itself",

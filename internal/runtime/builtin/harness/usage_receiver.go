@@ -5,13 +5,17 @@ package harness
 
 import (
 	"cmp"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,6 +24,7 @@ import (
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/dagucloud/dagu/v3/internal/agentcli"
 	"github.com/dagucloud/dagu/v3/internal/ir"
@@ -30,6 +35,9 @@ const (
 	// usageLogsPath is the path below the secret of the attempt where the
 	// receiver takes OTLP log exports.
 	usageLogsPath = "/v1/logs"
+	// usageProtobuf is the media type of an export in the binary encoding of
+	// OTLP. Any other export is in JSON.
+	usageProtobuf = "application/x-protobuf"
 	// maxUsageExport bounds the body of one export, and usageExportTimeout
 	// the time to send it.
 	maxUsageExport     = 8 << 20
@@ -135,13 +143,25 @@ func (r *usageReceiver) close() {
 func (r *usageReceiver) export(w http.ResponseWriter, req *http.Request) {
 	r.exporting.Lock()
 	defer r.exporting.Unlock()
-	body, err := io.ReadAll(http.MaxBytesReader(w, req.Body, maxUsageExport))
+	body, err := readExport(w, req)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+		status := http.StatusBadRequest
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+			status = http.StatusRequestEntityTooLarge
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 	var export collogs.ExportLogsServiceRequest
-	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, &export); err != nil {
+	contentType, answer := "application/json", "{}"
+	if mediaType, _, _ := mime.ParseMediaType(req.Header.Get("Content-Type")); mediaType == usageProtobuf {
+		// The answer without a field is empty in this encoding.
+		contentType, answer = usageProtobuf, ""
+		err = proto.Unmarshal(body, &export)
+	} else {
+		err = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, &export)
+	}
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -152,8 +172,22 @@ func (r *usageReceiver) export(w http.ResponseWriter, req *http.Request) {
 			}
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = io.WriteString(w, "{}")
+	w.Header().Set("Content-Type", contentType)
+	_, _ = io.WriteString(w, answer)
+}
+
+// readExport returns the body of req, decompressed. Neither its compressed nor
+// its decompressed form can be over maxUsageExport.
+func readExport(w http.ResponseWriter, req *http.Request) ([]byte, error) {
+	body := http.MaxBytesReader(w, req.Body, maxUsageExport)
+	if !strings.EqualFold(req.Header.Get("Content-Encoding"), "gzip") {
+		return io.ReadAll(body)
+	}
+	unzipped, err := gzip.NewReader(body)
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(http.MaxBytesReader(w, unzipped, maxUsageExport))
 }
 
 // record adds the usage of the model request that record holds, if any, but

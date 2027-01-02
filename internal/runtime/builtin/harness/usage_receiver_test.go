@@ -4,6 +4,8 @@
 package harness
 
 import (
+	"bytes"
+	"compress/gzip"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +15,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	collogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/dagucloud/dagu/v3/internal/ir"
 	"github.com/dagucloud/dagu/v3/internal/runtime"
@@ -63,6 +69,64 @@ func TestOwnSignInUsage(t *testing.T) {
 			run.exit(t, "0")
 			require.NoError(t, <-done)
 			assert.Equal(t, tt.want, meter.Snapshot())
+		})
+	}
+}
+
+// The receiver reads an export in protobuf and in gzip as it reads JSON. What a
+// small compressed export unpacks to has the same bound as an uncompressed one.
+func TestUsageReceiverEncodings(t *testing.T) {
+	t.Parallel()
+	text := func(key, value string) *commonpb.KeyValue {
+		return &commonpb.KeyValue{Key: key, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: value}}}
+	}
+	export, err := proto.Marshal(&collogs.ExportLogsServiceRequest{ResourceLogs: []*logspb.ResourceLogs{{
+		ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{{
+			EventName:  "api_request",
+			Attributes: []*commonpb.KeyValue{text("model", "m"), text("output_tokens", "7")},
+		}}}},
+	}}})
+	require.NoError(t, err)
+	zipped := func(data []byte) []byte {
+		var out bytes.Buffer
+		w := gzip.NewWriter(&out)
+		_, _ = w.Write(data)
+		require.NoError(t, w.Close())
+		return out.Bytes()
+	}
+	for name, tc := range map[string]struct {
+		encoding string
+		body     []byte
+		status   int
+	}{
+		"plain":     {"", export, http.StatusOK},
+		"gzip":      {"gzip", zipped(export), http.StatusOK},
+		"case":      {"GZIP", zipped(export), http.StatusOK},
+		"too large": {"gzip", zipped(make([]byte, maxUsageExport+1)), http.StatusRequestEntityTooLarge},
+		"malformed": {"", []byte("{}"), http.StatusBadRequest},
+		"no gzip":   {"gzip", export, http.StatusBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			meter := modelusage.NewMeter(nil)
+			r := startUsageReceiver(modelusage.WithMeter(t.Context(), meter), cliConfig(t, "claude"), io.Discard)
+			t.Cleanup(r.close)
+			req, err := http.NewRequest(http.MethodPost, r.endpoint, bytes.NewReader(tc.body))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "Application/X-Protobuf; charset=utf-8")
+			if tc.encoding != "" {
+				req.Header.Set("Content-Encoding", tc.encoding)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			_ = resp.Body.Close()
+			assert.Equal(t, tc.status, resp.StatusCode)
+			if tc.status != http.StatusOK {
+				assert.Nil(t, meter.Snapshot())
+				return
+			}
+			assert.Equal(t, usageProtobuf, resp.Header.Get("Content-Type"))
+			assert.Equal(t, []ir.ModelUsage{{Provider: "claude", Model: "m", Calls: 1, OutputTokens: 7}}, meter.Snapshot().Models)
 		})
 	}
 }

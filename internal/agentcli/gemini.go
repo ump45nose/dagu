@@ -57,7 +57,7 @@ func init() {
 			BridgeMissed:  bridgeUnreached,
 			GatewayMissed: gatewayUnreached,
 			ToolCalls:     streamCalls,
-			SystemDir:     geminiSystemDir,
+			SystemDirs:    []string{geminiSystemDir},
 		},
 		Sandbox: &Sandbox{
 			Unattended:  map[string]any{"yolo": true},

@@ -784,7 +784,7 @@ func (e *harnessExecutor) runSubprocessOnce(ctx context.Context, cfg providerCon
 			dir: e.workDir, access: access, links: signIn.Links, stderr: tw,
 		}
 		if at.conn != nil && at.cfg.cli.Agent != nil {
-			cli.systemDir = at.cfg.cli.Agent.SystemDir
+			cli.systemDirs = at.cfg.cli.Agent.SystemDirs
 		}
 		if boxed, err = e.sandboxCommand(ctx, at.files, cli, turn); err != nil {
 			e.exitCode = 1
@@ -953,10 +953,10 @@ type sandboxCLI struct {
 	access client.Access
 	// links are the symbolic links that the command sees in the sandbox.
 	links []guest.Link
-	// systemDir is the folder of the system configuration of the CLI, which
-	// the command sees empty, or "".
-	systemDir string
-	stderr    io.Writer
+	// systemDirs are the folders of the system configuration of the CLI, which
+	// the command sees empty.
+	systemDirs []string
+	stderr     io.Writer
 }
 
 // sandboxCommand returns the command of cli, the CLI of an attempt with
@@ -980,9 +980,7 @@ func (e *harnessExecutor) sandboxCommand(ctx context.Context, files *attemptFile
 	}
 	cmd.Env = env
 	cmd.Links = cli.links
-	if cli.systemDir != "" {
-		cmd.Hidden = []string{cli.systemDir}
-	}
+	cmd.Hidden = cli.systemDirs
 	cmd.Stderr = cli.stderr
 	if cli.stdin != nil {
 		cmd.Stdin = bytes.NewReader(cli.stdin)
@@ -1456,7 +1454,9 @@ func (e *harnessExecutor) startAndWaitLocked(ctx context.Context, start func() (
 	e.process = process
 	provisioning := e.skillCancel != nil
 	e.mu.Unlock()
-	view.follow(stdout)
+	view.follow(stdout, turn.checkFolder(func() {
+		_ = process.Stop(cmdutil.StopRequest{Intent: cmdutil.ForceTermination()})
+	}))
 
 	waitDone := make(chan error, 1)
 	go func() {
@@ -1479,6 +1479,11 @@ func (e *harnessExecutor) startAndWaitLocked(ctx context.Context, start func() (
 		return nil, ctx.Err()
 	case err := <-waitDone:
 		view.end()
+		if strayed := turn.folderError(); strayed != nil {
+			e.exitCode = 1
+			_ = cleanupStdoutSpool(stdout)
+			return nil, fmt.Errorf("harness: %w", strayed)
+		}
 		turn.exit(err, e.isStopRequested())
 		stdout, viewErr := view.reply(stdout)
 		if viewErr != nil {

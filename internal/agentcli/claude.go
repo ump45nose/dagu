@@ -61,12 +61,13 @@ func init() {
 			Deliver:     claudeMCPConfig,
 			Harness: &MCPHarness{
 				Refused: []string{"mcpconfig", "strictmcpconfig", "allowedtools", "disallowedtools", "permissionprompttool"},
+				Deliver: claudeMCPConfig,
 				Approve: claudeApprove,
 			},
 		},
 		Agent: &Driver{
 			// The managed settings, MCP servers and memory of the system.
-			SystemDir:     "/etc/claude-code",
+			SystemDirs:    []string{"/etc/claude-code"},
 			Build:         claudeCommand,
 			Read:          parseClaudeStream,
 			Watch:         claudeWatch,

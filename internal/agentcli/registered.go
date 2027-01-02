@@ -87,17 +87,28 @@ func (p Provider) SandboxVars() []string {
 }
 
 // credentialVars returns the variables of the key and the other credentials of
-// the CLI of the provider. A key that the login of the CLI replaces is no
+// the CLI of the provider. Those that the login of the CLI replaces are no
 // login of a Named provider.
 func (p Provider) credentialVars() []string {
-	if p.CLI == nil {
+	if p.CLI == nil || p.CLI.KeyAfterLogin && p.Named() {
 		return nil
 	}
-	vars := slices.Clone(p.CLI.CredentialEnv)
-	if p.CLI.KeyEnv == "" || p.CLI.KeyAfterLogin && p.Named() {
+	return p.CLI.credentialVars()
+}
+
+// credentialVars returns KeyEnv, unless it is "", and CredentialEnv.
+func (c *CLI) credentialVars() []string {
+	vars := slices.Clone(c.CredentialEnv)
+	if c.KeyEnv == "" {
 		return vars
 	}
-	return slices.Insert(vars, 0, p.CLI.KeyEnv)
+	return slices.Insert(vars, 0, c.KeyEnv)
+}
+
+// LoginVars returns every variable that has a part in a credential of the CLI,
+// also those that give it none in place of its own login.
+func (c *CLI) LoginVars() []string {
+	return append(c.credentialVars(), c.CredentialPartEnv...)
 }
 
 // GivesLogin reports whether env gives a CLI a login in one of vars.

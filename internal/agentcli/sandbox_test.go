@@ -56,6 +56,7 @@ func TestSandboxPermission(t *testing.T) {
 		{"deepseek", "patch", "review.yml"},
 		{"grok", "allow", "Bash(git:*)"},
 		{"grok", "dangerously-skip-permissions", true},
+		{"grok", "mode", "plan"},
 		{"grok", "permission-mode", "plan"},
 	} {
 		cli, ok := Lookup(tc.cli)
@@ -106,7 +107,7 @@ func TestReleaseBuild(t *testing.T) {
 func TestReleases(t *testing.T) {
 	linked, static := []Libc{LibcGNU, LibcMusl}, []Libc{LibcNone, LibcGNU, LibcMusl}
 	for name, want := range map[string][]Libc{
-		"antigravity": {LibcGNU}, "claude": linked, "codex": static, "copilot": linked, "goose": static, "kimi": {LibcGNU}, "opencode": linked,
+		"antigravity": {LibcGNU}, "claude": linked, "codex": static, "copilot": linked, "goose": static, "grok": static, "kimi": {LibcGNU}, "opencode": linked,
 	} {
 		cli, ok := Lookup(name)
 		require.True(t, ok, name)

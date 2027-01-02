@@ -64,12 +64,13 @@ func init() {
 			Harness: &MCPHarness{
 				// The definition of an agent can turn tools off.
 				Refused: Refusal{"yolo", "yes", "autoapprove", "auto", "plan", "agent", "agentfile"},
+				Deliver: kimiDeliver,
 				// With -p, the CLI asks for no tool.
 				Approve: func([]Server) []string { return nil },
 			},
 		},
 		Agent: &Driver{
-			SystemDir:     kimiSystemDir,
+			SystemDirs:    []string{kimiSystemDir},
 			Build:         kimiCommand,
 			Read:          parseKimiStream,
 			Activities:    kimiActivities,

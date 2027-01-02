@@ -194,21 +194,32 @@ func TestRelaySecret(t *testing.T) {
 	assert.Nil(t, relay.Failure(), "a request without the secret gives the attempt no reason")
 }
 
-// The request with which Claude Code warms up its connection has no secret. It
-// fails nothing, and the step log does not tell of it.
+// The request with which a CLI warms up its connection has no secret. It
+// fails nothing, the step log does not tell of it, and it never reaches the
+// gateway. Any other request without the secret is refused.
 func TestRelayWarmUp(t *testing.T) {
 	t.Parallel()
-	gateway, err := aigateway.New(aigateway.Config{Keys: relayKeys{}})
-	require.NoError(t, err)
+	gateway := &fakeDoer{}
 	log := &syncBuffer{b: &bytes.Buffer{}}
 	relay := startRelay(t, context.Background(), gateway, log)
 
-	resp := do(t, relay, http.MethodHead, "/api/hello", "", nil)
-	_ = resp.Body.Close()
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+	for method, path := range map[string]string{http.MethodHead: "/api/hello", http.MethodGet: "/"} {
+		resp := do(t, relay, method, path, "", nil)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode, path)
+	}
+	assert.Empty(t, log.String())
+
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodGet, "/", "{}"}, {http.MethodGet, "/?a=b", ""}, {http.MethodGet, "/v1/models", ""}, {http.MethodPost, "/", ""},
+	} {
+		resp := do(t, relay, tc.method, tc.path, tc.body, nil)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, tc.method+" "+tc.path)
+	}
 	require.NoError(t, relay.Close())
 	require.NoError(t, relay.Failure())
-	assert.Empty(t, log.String())
+	assert.Zero(t, gateway.count())
 }
 
 // The routes of the protocol are the gateway's: a request that the gateway

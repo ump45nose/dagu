@@ -294,7 +294,7 @@ For a CLI that [can use a model connection](#clis), the connection is:
 | --- | --- | --- |
 | `connection` | That connection | That connection |
 | No `connection`, but the DAG has `llm.connection` | `llm.connection` | The CLI's own sign-in |
-| Neither | The own sign-in of `antigravity`, `claude` or `codex`. For any other CLI, validation fails with `connection_required`. | The CLI's own sign-in |
+| Neither | The own sign-in of `antigravity`, `claude`, `codex` or `grok`. For any other CLI, validation fails with `connection_required`. | The CLI's own sign-in |
 
 This holds for the step and for each entry of `fallback` on its own. `ai.require_connections` refuses the
 own sign-in in both columns, and `harness.run` then uses `llm.connection` instead. See [Policy](#policy).
@@ -312,8 +312,8 @@ On its own sign-in, `harness.run` passes `model` and `effort` to the CLI without
 
 #### The own sign-in with `agent.run`
 
-An `agent.run` step of `antigravity`, `claude` or `codex` without a connection runs on the sign-in that the CLI
-has on the host, for the operating system user of Dagu:
+An `agent.run` step of `antigravity`, `claude`, `codex` or `grok` without a connection runs on the sign-in that
+the CLI has on the host, for the operating system user of Dagu:
 
 ```yaml
 steps:
@@ -327,17 +327,17 @@ steps:
 The attempt loads as little as [on a connection](#what-the-cli-does-not-load). Only the sign-in comes from the
 user. The CLI itself reads and renews it. Dagu only tells the CLI where it is, and never reads, copies, logs or
 stores it. Variables that Dagu removes for a connection, such as `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`,
-`GEMINI_API_KEY` and `OPENAI_API_KEY`, are removed here too. A relative `CLAUDE_CONFIG_DIR` or `CODEX_HOME` starts at the working
-directory of the step. On macOS, a relative `CLAUDE_CONFIG_DIR` stays as written, because its text names the entry
-of the keychain. `config_dir` of a [registered agent](067-harness.md#the-folder-of-a-login) works like these
-variables.
+`GEMINI_API_KEY`, `OPENAI_API_KEY` and `XAI_API_KEY`, are removed here too. A relative `CLAUDE_CONFIG_DIR`,
+`CODEX_HOME`, `GROK_HOME` or `GROK_AUTH_PATH` starts at the working directory of the step. On macOS, a relative
+`CLAUDE_CONFIG_DIR` stays as written, because its text names the entry of the keychain. `config_dir` of a
+[registered agent](067-harness.md#the-folder-of-a-login) works like these variables.
 
-| | `antigravity` | `claude` | `codex` |
-| --- | --- | --- | --- |
-| Where the CLI finds the sign-in | Where `agy login` stores it: in the keychain of the system, or in the file `antigravity-cli/antigravity-oauth-token` of `~/.gemini`. Dagu links the file into the setup of the attempt. | Where `claude auth login` stores it: on macOS in the keychain, elsewhere in a file of `~/.claude`. A step that sets `CLAUDE_CONFIG_DIR` uses the sign-in of that folder. | In the file `auth.json` of `~/.codex`, or of the folder that the step sets in `CODEX_HOME`. Dagu links the file into the setup of the attempt. |
-| Version of the CLI | No extra limit | 2.1.144 or later | No extra limit |
-| `model` | Optional. Without one, the CLI chooses. | Optional. Without one, the CLI chooses. | Required |
-| `max_tool_iterations` | Needs a connection, because Dagu counts the model requests there | Works | Needs a connection, because Dagu counts the model requests there |
+| | `antigravity` | `claude` | `codex` | `grok` |
+| --- | --- | --- | --- | --- |
+| Where the CLI finds the sign-in | Where `agy login` stores it: in the keychain of the system, or in the file `antigravity-cli/antigravity-oauth-token` of `~/.gemini`. Dagu links the file into the setup of the attempt. | Where `claude auth login` stores it: on macOS in the keychain, elsewhere in a file of `~/.claude`. A step that sets `CLAUDE_CONFIG_DIR` uses the sign-in of that folder. | In the file `auth.json` of `~/.codex`, or of the folder that the step sets in `CODEX_HOME`. Dagu links the file into the setup of the attempt. | In the file `auth.json` of `~/.grok`, or of the folder that the step sets in `GROK_HOME`, or in the file that it sets in `GROK_AUTH_PATH`. |
+| Version of the CLI | No extra limit | 2.1.144 or later | No extra limit | No extra limit |
+| `model` | Optional. Without one, the CLI chooses. | Optional. Without one, the CLI chooses. | Required | Optional. Without one, the CLI chooses. |
+| `max_tool_iterations` | Needs a connection, because Dagu counts the model requests there | Works | Needs a connection, because Dagu counts the model requests there | Works |
 
 Validation finds a `codex` attempt without `model`, and an attempt of `antigravity` or `codex` with
 `max_tool_iterations`. When the references of `model` resolve to an empty text, the step fails before a CLI
@@ -358,7 +358,8 @@ An attempt without a sign-in fails with `auth_required`, and the error names the
 In a [sandbox](117-sandbox.md#sign-in), an `agent.run` step of these CLIs still needs a connection.
 
 **Settings of an organization.** An organization can manage settings at the vendor for the accounts of its
-members. They come with the sign-in, so they still apply, hooks included.
+members. Those of `claude` and `codex` come with the sign-in, so they still apply, hooks included. An attempt of
+`grok` does not load its managed configuration.
 
 **An agent can read the sign-in.** An agent with a built-in tool that reads files outside its folder, such as
 `shell`, can read a sign-in that is in a file. Use a connection for a step that works on text that you do not
@@ -458,6 +459,7 @@ These CLIs can use a model connection:
 | `droid` | `anthropic-messages`, `openai-responses`, `openai-chat` | `low` to `xhigh` |
 | `gemini` | `gemini-generate-content` | `low` to `high` |
 | `goose` | `anthropic-messages`, `openai-responses`, `openai-chat` | None |
+| `grok` | `anthropic-messages`, `openai-responses`, `openai-chat` | `low` to `max` |
 | `kilo` | `anthropic-messages`, `openai-responses`, `gemini-generate-content`, `openai-chat` | `low` to `max`, but only to `high` with `gemini-generate-content` |
 | `kimi` | `anthropic-messages`, `openai-responses`, `openai-chat`, `gemini-generate-content` | `low` to `max`, but only to `high` with `gemini-generate-content` |
 | `opencode` | `anthropic-messages`, `openai-chat` | `low` to `max` |
@@ -492,6 +494,7 @@ Some CLIs also skip files of the project:
 | `claude`, `gemini` | Settings |
 | `copilot` | Hooks, MCP servers and extensions |
 | `droid` | Settings, hooks, MCP servers, skills, agents, and instruction files such as `AGENTS.md` |
+| `grok` | Settings, hooks, MCP servers, skills, and instruction files such as `AGENTS.md` |
 | `kilo` | Settings, except those in older `kilo` project folders |
 | `kimi` | Settings and MCP servers |
 | `opencode` | Settings and skills |
@@ -504,14 +507,15 @@ A `harness.run` step that relies on such a file behaves differently after you ad
 ### Options and places that do not work
 
 - **Options that change the model access.** A `harness.run` step with a connection cannot pass an option that
-  changes the provider, URL, sign-in or server of the CLI. Examples are `cloud` for `codex`, and `server` or
-  `managed: true` for `opencode`. Validation fails with `option_conflict`.
+  changes the provider, URL, sign-in or server of the CLI. Examples are `cloud` for `codex`, `trust` for `grok`,
+  which would load the settings of the project, and `server` or `managed: true` for `opencode`. Validation fails
+  with `option_conflict`.
 - **Short options.** Dagu cannot tell what a short option in `args` means, so it refuses each one, such as `-c`,
   with the same error. Write the long form. `copilot`, `gemini` and `kimi` accept short options.
 - **Containers.** A step with a connection cannot run in a container, set on the step or on the DAG. Validation
   fails with `option_conflict`. A sandbox works ([Spec 117](117-sandbox.md)).
 - **System-wide configuration.** An administrator can set up `antigravity`, `codex`, `copilot`, `droid`,
-  `gemini`, `goose`, `kilo`, `kimi` and `opencode` for every user of a host. Such a configuration can override
+  `gemini`, `goose`, `grok`, `kilo`, `kimi` and `opencode` for every user of a host. Such a configuration can override
   the connection, so each attempt fails while it exists ([Spec 091](091-agent-node.md#conditions-on-the-host)). Dagu does not look for
   such a configuration of any other CLI, so there it can still override the connection. An attempt of
   `harness.run` on the own sign-in is not affected.
@@ -527,6 +531,11 @@ A `harness.run` step that relies on such a file behaves differently after you ad
 - `antigravity` always sends usage data to Google, at `play.googleapis.com/log`: its version, the operating
   system, an ID that is new for each attempt, the model ID, the names of the tools, flags and times. The data
   has no text of the prompt, the reply, `system`, a command or an error, and no key. No option turns it off.
+- `grok` with `anthropic-messages` asks the model for up to 64000 output tokens. A model with a lower limit can
+  refuse the request.
+- `grok` with `anthropic-messages` takes an answer whose stream ends early for a whole one, when the provider closes
+  the connection without an error.
+- `grok` assumes a context window of 200000 tokens. A long run on a model with a smaller one can fail.
 - `kilo` asks the model for up to 32000 output tokens. A model with a lower limit can refuse the request.
 - `kilo` in a `harness.run` step still loads the folders `.kilo` and `.kilocode` in the home of the user.
 - `kimi` in a `harness.run` step still loads the instructions, skills and agents of the folder `.agents` in the
@@ -571,11 +580,13 @@ Dagu gets the token counts from different places:
 | The step runs on | Token counts |
 | --- | --- |
 | A model connection | Dagu reads them from the answers of the model provider. When these have none, `agent.run` takes the counts that the CLI reports, and `harness.run` shows them as not reported. |
-| The own sign-in of `antigravity`, `claude` or `codex` | Dagu receives them from the telemetry of the CLI. When it has none, `agent.run` takes the counts that `antigravity` or `codex` reports. Counts of `claude` and of `harness.run` are then shown as not reported. |
+| The own sign-in of `antigravity`, `claude`, `codex` or `grok` | Dagu receives them from the telemetry of the CLI. When it has none, `agent.run` takes the counts that `antigravity` or `codex` reports. Counts of `claude`, of `grok` and of `harness.run` are then shown as not reported. |
 | The managed server of `opencode` | Dagu takes the counts that the server reports. |
 | Any other CLI on its own sign-in, or a CLI in a container | Shown as not reported |
 
-To receive the telemetry of `antigravity`, `claude` or `codex`, Dagu replaces the log exporter that is set for the CLI. If you
+The telemetry of `grok` leaves out the requests with which it names a session and sums up a turn.
+
+To receive the telemetry of `antigravity`, `claude`, `codex` or `grok`, Dagu replaces the log exporter that is set for the CLI. If you
 collect the logs of these CLIs yourself, you get none from such a step.
 
 ## Configuration

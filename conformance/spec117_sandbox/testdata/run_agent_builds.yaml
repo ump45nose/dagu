@@ -26,6 +26,9 @@ steps:
   - id: goose
     action: harness.run
     with: { provider: goose, prompt: unused, args: [--help] }
+  - id: grok
+    action: harness.run
+    with: { provider: grok, prompt: unused, args: [--version] }
   - id: opencode
     action: harness.run
     with: { provider: opencode, prompt: unused, args: [--version] }

@@ -4,7 +4,6 @@
 package agentcli
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -101,21 +100,10 @@ func (s *claudeStream) readLine(line []byte) {
 	}
 }
 
-// parseClaudeEvent reads one line of the stream. It reports false for a
-// line that is not a JSON object. A field of an unexpected type stays at its
-// zero value and the other fields are read, so a later result message
-// always replaces an earlier one.
-func parseClaudeEvent(line []byte) (*claudeEvent, bool) {
-	line = bytes.TrimSpace(line)
-	if len(line) == 0 || line[0] != '{' {
-		return nil, false
-	}
-	var event claudeEvent
-	if err := json.Unmarshal(line, &event); err != nil && !errors.As(err, new(*json.UnmarshalTypeError)) {
-		return nil, false
-	}
-	return &event, true
-}
+// parseClaudeEvent reads one line of the stream. A field of an unexpected type
+// does not hide the line, so a later result message always replaces an earlier
+// one.
+func parseClaudeEvent(line []byte) (*claudeEvent, bool) { return parseEvent[claudeEvent](line) }
 
 // isInit reports whether the event is system/init.
 func (e *claudeEvent) isInit() bool { return e.Type == "system" && e.Subtype == "init" }

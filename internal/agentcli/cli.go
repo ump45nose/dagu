@@ -25,7 +25,8 @@ type CLI struct {
 	// Dagu knows none.
 	KeyEnv string
 	// KeyAfterLogin tells that the CLI takes the login that it keeps before
-	// the key, or that its vendor does not document which comes first.
+	// the key and CredentialEnv, or that its vendor does not document which
+	// comes first.
 	KeyAfterLogin bool
 	// CredentialEnv names the other variables by which a step gives the CLI a
 	// credential of its own instead of a sign-in: a token, or the choice of a
@@ -103,7 +104,7 @@ func define(c CLI) {
 		panic(fmt.Sprintf("agentcli: the live progress of CLI %q is incomplete", c.Name))
 	}
 	if m := c.MCP; m != nil && (m.Prefix == nil || m.MaxToolName <= 0 ||
-		m.Harness != nil && (m.Deliver == nil || m.Harness.Approve == nil)) {
+		m.Harness != nil && (m.Harness.Deliver == nil || m.Harness.Approve == nil)) {
 		panic(fmt.Sprintf("agentcli: the MCP of CLI %q is incomplete", c.Name))
 	}
 	if a := c.Agent; a != nil && (a.Build == nil || a.Read == nil || a.ToolCalls == nil ||
@@ -139,7 +140,7 @@ func define(c CLI) {
 // the image of a sign-in.
 func signInComplete(s *Sandbox) bool {
 	in := s.SignIn
-	oneWay := in.Env != "" && in.Home == "" && in.HomeDir == "" || in.Env == "" && in.Home != "" && in.HomeDir != ""
+	oneWay := in.Env != "" && in.Home == "" && in.HomeDir == "" || in.Env == "" && in.EnvFile == "" && in.Home != "" && in.HomeDir != ""
 	return s.NotSignedIn != "" && s.Release != nil && len(in.Files) > 0 && len(in.Args) > 0 && oneWay
 }
 

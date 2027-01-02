@@ -5,6 +5,7 @@ package agentcli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,9 +40,9 @@ type MCP struct {
 	// tool names it as the step does.
 	OfferedName func(name string) string
 	// Deliver, when set, returns what makes servers the only MCP servers of
-	// the CLI, with the files that it writes through files. It is nil for a
-	// CLI that agent.run gives its servers in the command alone, from
-	// Input.Servers, and set for a CLI with Harness.
+	// the CLI of an agent.run attempt, with the files that it writes through
+	// files. It is nil for a CLI that agent.run gives its servers in the
+	// command alone, from Input.Servers.
 	Deliver func(servers []Server, files Files) (Delivery, error)
 	// Reserved are the names of tools of the CLI itself that it reports
 	// under the name of a loopback MCP server, as a tool of that server, so
@@ -83,9 +84,27 @@ type MCPHarness struct {
 	// Refused are the options of the CLI that set its MCP servers or tool
 	// permissions, which mcp_servers and ask_user decide.
 	Refused Refusal
+	// RefusedEnv names, in upper case, the variables that set the same as an
+	// option of Refused.
+	RefusedEnv []string
+	// Deliver returns what gives the CLI servers, with the files that it
+	// writes through files.
+	Deliver func(servers []Server, files Files) (Delivery, error)
 	// Approve returns the arguments that let the CLI call each tool of
 	// servers, the loopback MCP servers of the attempt, without asking.
 	Approve func(servers []Server) []string
+}
+
+// EnvConflict returns the option_conflict error of the first variable of env,
+// the KEY=value entries of a step or a DAG, that RefusedEnv names, or nil. The
+// name matches in any letter case, as Windows reads it.
+func (h *MCPHarness) EnvConflict(env []string) error {
+	for _, entry := range env {
+		if key, _, _ := strings.Cut(entry, "="); slices.Contains(h.RefusedEnv, strings.ToUpper(key)) {
+			return fmt.Errorf("option_conflict: the variable %s can change the MCP servers or the tool permissions of the CLI, which mcp_servers and ask_user decide", key)
+		}
+	}
+	return nil
 }
 
 // MCPArgConflict is the option_conflict error of option, an option that

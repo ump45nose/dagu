@@ -228,8 +228,8 @@ Everything in [Chat steps](#chat-steps) also holds for an `ask_user` step. These
 - An agent CLI that ends without ever connecting to the tool fails the step, because it could not ask.
 
 In `harness.run`, the tool reaches the agent as an MCP server of Dagu. So the rules for
-[MCP servers](067-harness.md#mcp-servers) hold, also for a step without `mcp_servers`. The agent sees none of
-the MCP servers of its own setup.
+[MCP servers](067-harness.md#mcp-servers) hold, also for a step without `mcp_servers`. They tell whether the agent
+sees the MCP servers of its own setup.
 
 ## Conversations across steps
 
@@ -297,8 +297,8 @@ When several turns wait, any of them can be the next. A turn whose process died 
 | Action | `chat` | `ask_user` | `conversation` |
 | --- | --- | --- | --- |
 | `chat.completion` | Any provider | Any provider | Not available |
-| `agent.run` | `antigravity`, `claude`, `codex`, `kimi`, or an ACP agent | `antigravity`, `claude`, `codex` or `kimi` | `antigravity`, `claude`, `codex`, `kimi`, or an ACP agent |
-| `harness.run` | `antigravity`, `claude`, `kimi`, or an ACP agent | `antigravity`, `claude` or `kimi` | `antigravity`, `claude`, `kimi`, or an ACP agent |
+| `agent.run` | `antigravity`, `claude`, `codex`, `grok`, `kimi`, or an ACP agent | `antigravity`, `claude`, `codex`, `grok` or `kimi` | `antigravity`, `claude`, `codex`, `grok`, `kimi`, or an ACP agent |
+| `harness.run` | `antigravity`, `claude`, `grok`, `kimi`, or an ACP agent | `antigravity`, `claude`, `grok` or `kimi` | `antigravity`, `claude`, `grok`, `kimi`, or an ACP agent |
 
 In `harness.run`, `antigravity` and `kimi` take these keys only on a
 [model connection](093-model-connections.md). Without one, validation fails with `connection_required`.
@@ -331,7 +331,9 @@ session a turn uses. These are validation errors:
 
 - an option of `harness.run` that selects, copies, moves or turns off a session, such as `--resume`,
   `--continue` or `--worktree`
-- an option of `harness.run` that makes the CLI read its prompt in another format than text
+- an option of `harness.run` that moves the CLI to another working directory, such as `--cwd` of `grok`
+- an option of `harness.run` that gives the CLI another prompt, such as `--prompt-file` of `grok`, or makes it read
+  its prompt in another format than text
 - a short option in `args` of `harness.run`, such as `-r`, when Dagu cannot tell what it means. Write the long
   form.
 - an option value of `harness.run` that starts with `-`
@@ -466,10 +468,34 @@ together with the run.
 - **An agent CLI:** Dagu keeps the prompt and the reply of each turn, and the session files of the CLI. It puts
   the files where the CLI reads them before a turn, and removes them after it. So a person who uses the same CLI
   on the host does not find the session there. A relative `CLAUDE_CONFIG_DIR` starts at the working
-  directory of the CLI. [The session of `kimi`](#the-session-of-kimi) has rules of its own.
+  directory of the CLI. [The session of `grok`](#the-session-of-grok) and [that of
+  `kimi`](#the-session-of-kimi) have rules of their own.
 
 A conversation holds what was said and done. It does not hold the files that the agent changed in the project.
 They stay where the agent wrote them.
+
+### The session of `grok`
+
+`grok` keeps the system text of the first turn of a session, and the last effort level. A later step of a
+conversation can set others. So before each later turn, Dagu changes two of the session files that it gives the
+CLI:
+
+- From `chat_history.jsonl`, it removes the first line, which is the system text. The CLI then takes the `system`
+  text of the turn. In `harness.run`, the line stays: there, an option such as `append-system-prompt` works only
+  in the first turn, while `system-prompt` works in each turn that has it.
+- From `summary.json`, it removes the effort level. A turn without one runs at the default of the model. On a model
+  connection, it also replaces the model ID, since `grok` otherwise chooses a level itself when the model changes.
+
+Dagu changes nothing else there. When one of these files does not have the form that Grok Build 1.0.122 writes,
+the turn fails before the CLI starts.
+
+These rules also hold:
+
+- `grok` can continue a session in the directory where it started, and not in that of the step. Dagu reads the
+  directory that the CLI reports at its start, and stops the turn when it is another one. In `harness.run`, a step
+  that sets its own output format gets no such check.
+- On the sign-in of the CLI, `harness.run` leaves two things in the home of `grok`: the list of the prompts in
+  `prompt_history.jsonl`, and the session of a subagent that worked in another directory.
 
 ### The session of `kimi`
 

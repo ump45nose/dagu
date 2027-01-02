@@ -123,7 +123,7 @@ These steps can use `mcp_servers`:
 | --- | --- |
 | `chat.completion` | Every model |
 | `agent.run` | Every [driven provider](091-agent-node.md#driven-providers), such as `claude`, `codex` and `gemini`, and a local ACP agent |
-| `harness.run` | `claude`, `antigravity` and `kimi` on a [model connection](093-model-connections.md), and a local ACP agent ([Spec 067](067-harness.md#mcp-servers)) |
+| `harness.run` | `claude` and `grok`, `antigravity` and `kimi` on a [model connection](093-model-connections.md), and a local ACP agent ([Spec 067](067-harness.md#mcp-servers)) |
 
 With any other agent, the key is a validation error that names the provider.
 
@@ -266,12 +266,13 @@ The gateway names a tool after its connection and itself, as `<connection>__<too
 the connection `docs` is `docs__search`. For an inline entry, the first part is its `name`. Each character
 other than an ASCII letter, a digit, `_` or `-` becomes `_`.
 
-`tools` and `unattended` take the name that the server gives a tool, such as `search`.
+`tools` and `unattended` take the name that the server gives a tool, such as `search`. The CLI `grok` shows this
+tool to its model as `docs-search` ([Spec 091](091-agent-node.md#tool-bridge)).
 
 Each name must follow these rules. Otherwise the step fails when it starts:
 
 - No other tool of the step can have the same name, for example a [DAG tool](090-agent-tools.md#tool-names).
-  For `kimi`, `a__b` and `a_b` are [the same name](091-agent-node.md#tool-bridge).
+  For `grok`, `a__b` and `a-b` are [the same name](091-agent-node.md#tool-bridge), and for `kimi`, `a__b` and `a_b`.
 - In a `chat.completion` step, a name has at most 64 characters. An agent CLI has a limit of its own, and
   can add a prefix that counts too.
 

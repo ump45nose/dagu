@@ -1311,7 +1311,7 @@ func TestSaveStream(t *testing.T) {
 		require.NoError(t, err)
 		_, err = spool.WriteString(stream)
 		require.NoError(t, err)
-		require.NoError(t, saveStream(context.Background(), "review", stdoutLog, spool, masker))
+		require.NoError(t, saveStream(context.Background(), "review", stdoutLog, spool, "", masker))
 		_ = spool.Close()
 	}
 	data, err := os.ReadFile(stdoutLog + agentStreamSuffix)
@@ -1320,6 +1320,39 @@ func TestSaveStream(t *testing.T) {
 	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 	require.Len(t, lines, 3, "%q", data)
 	assert.Equal(t, `{"type":"result"}`, lines[2], "the next attempt starts a new record")
+}
+
+// The stream file leaves out each line with a part of a message, also one that
+// the CLI did not finish: the masker would miss a secret that two lines share.
+// It keeps every other line, cut or not.
+func TestSaveStreamPartialLines(t *testing.T) {
+	t.Parallel()
+	const partial = `{"part"`
+	// A line longer than the buffer of the reader.
+	long := strings.Repeat("x", 200<<10)
+	for name, tc := range map[string]struct{ stream, want string }{
+		"Whole":      {`{"init"}|{"whole":1}|{"result"}|`, `{"init"}|{"whole":1}|{"result"}|`},
+		"Parts":      {`{"init"}|{"part":1}|{"part":2}|{"whole":1}|{"part":3}|{"whole":2}|`, `{"init"}|{"whole":1}|{"whole":2}|`},
+		"Long":       {`{"part":"` + long + `"}|{"whole":"` + long + `"}|`, `{"whole":"` + long + `"}|`},
+		"Unfinished": {`{"whole":1}|{"part":"s3c"}|{"part":"r3t"}|`, `{"whole":1}|`},
+		"CutPart":    {`{"whole":1}|{"part":"s3c`, `{"whole":1}|`},
+		"CutWhole":   {`{"part":1}|{"whole":1`, `{"whole":1|`},
+		"Secret":     {`{"part":"s3c"}|{"part":"r3t"}|{"whole":"s3cr3t"}|`, `{"whole":"*******"}|`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			stdoutLog := filepath.Join(t.TempDir(), "review.out")
+			spool, err := os.CreateTemp(t.TempDir(), "spool")
+			require.NoError(t, err)
+			defer func() { _ = spool.Close() }()
+			_, err = spool.WriteString(strings.ReplaceAll(tc.stream, "|", "\n"))
+			require.NoError(t, err)
+			require.NoError(t, saveStream(context.Background(), "review", stdoutLog, spool, partial, masking.NewValueMasker([]string{"s3cr3t"})))
+			data, err := os.ReadFile(stdoutLog + agentStreamSuffix)
+			require.NoError(t, err)
+			assert.Equal(t, strings.ReplaceAll(tc.want, "|", "\n"), string(data))
+		})
+	}
 }
 
 // streamLogs stands in for the log stream of a run on a worker to a

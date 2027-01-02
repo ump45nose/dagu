@@ -77,12 +77,21 @@ type Conversation struct {
 	// agent.run holds, which then builds the arguments from Input.Turn.
 	Args func(turn Turn) []string
 	// Refused are the options that select, fork, or turn off a session of
-	// the CLI, or move it to another working directory.
+	// the CLI, replace the prompt of a turn, or move the CLI to another
+	// working directory.
 	Refused Refusal
 	// Env names, in upper case, the variables of the environment that make
 	// the CLI select, fork, or move a session, which a turn never passes
 	// to the CLI.
 	Env []string
+	// SetEnv are variables, each as KEY=value, that every turn gives the CLI.
+	SetEnv []string
+	// WorkDirOf returns the working directory that line, a line of the
+	// stdout of the running CLI, reports, and false for a line that reports
+	// none. A turn ends a CLI that works in another folder than its own. It
+	// is set for a CLI that can go back to the folder in which the
+	// conversation started.
+	WorkDirOf func(line []byte) (string, bool)
 }
 
 // RefusesEnv reports whether key, the name of a variable, is one of Env.
@@ -128,6 +137,13 @@ type Placement struct {
 
 // Continuation is what a turn that continues a conversation runs with.
 type Continuation struct {
+	// ID is the ID of the conversation.
+	ID string
+	// Driven reports that the turn is one of agent.run, whose driver gives the
+	// CLI the system text of the step.
+	Driven bool
+	// Connected reports that the turn runs on a model connection.
+	Connected bool
 	// WorkDir is the working directory of the CLI, as Place takes it.
 	WorkDir string
 	// Effort is the effort level of the turn, or "" for none.
@@ -212,7 +228,7 @@ func ConversationArgConflict(option string) error {
 
 // conversationRefusedWhat tells what a refused option of a conversation step
 // can do.
-const conversationRefusedWhat = "can select, fork, or turn off a session of the CLI, or move it to another working directory, which a conversation step decides"
+const conversationRefusedWhat = "can select, fork, or turn off a session of the CLI, replace the prompt of a turn, or move the CLI to another working directory, which a conversation step decides"
 
 // conversationNamespace scopes the UUIDv5 conversation IDs that Dagu
 // derives.

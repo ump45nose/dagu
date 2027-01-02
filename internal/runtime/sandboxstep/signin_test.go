@@ -21,21 +21,21 @@ import (
 )
 
 // A command of a CLI gets the sign-in of the namespace while there is one:
-// claude the folder in its variable, and codex a link at its credential in
-// the folder of codex, which the variables of the command place. A key, a
-// token, another provider of the model, or a folder of the credential that
-// the step itself gives wins, and those of the image or an empty one do
-// not.
+// claude the folder in its variable, grok the file in its variable, and
+// codex a link at its credential in the folder of codex, which the variables
+// of the command place. A key, a token, another provider of the model, or a
+// folder or file of the credential that the step itself gives wins, and those
+// of the image or an empty one do not.
 func TestSignIn(t *testing.T) {
 	host := storage.Host{Dir: t.TempDir()}
-	claude, codex := agentcli.Resolve("claude", nil), agentcli.Resolve("codex", nil)
+	claude, codex, grok := agentcli.Resolve("claude", nil), agentcli.Resolve("codex", nil), agentcli.Resolve("grok", nil)
 	box := &Sandbox{
 		host:      host,
 		namespace: storage.Namespace{Name: namespace.DefaultName},
 		env:       []string{"HOME=/root", "CODEX_HOME=/image/codex", "ANTHROPIC_API_KEY="},
 		stepEnv:   map[string]string{"ANTHROPIC_API_KEY": ""},
 	}
-	for _, agent := range []agentcli.Provider{claude, codex} {
+	for _, agent := range []agentcli.Provider{claude, codex, grok} {
 		in, err := box.SignIn(agent)
 		require.NoError(t, err)
 		assert.Equal(t, SignIn{}, in, "%s without a sign-in", agent.Name)
@@ -48,12 +48,18 @@ func TestSignIn(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte("{}"), 0o600))
 		return dir
 	}
-	claudeDir, codexDir := signIn("claude", ".credentials.json"), signIn("codex", "auth.json")
+	claudeDir, codexDir, grokDir := signIn("claude", ".credentials.json"), signIn("codex", "auth.json"), signIn("grok", "auth.json")
 	in, err := box.SignIn(claude)
 	require.NoError(t, err)
 	assert.Equal(t, SignIn{
 		Env:    []string{"CLAUDE_SECURESTORAGE_CONFIG_DIR=" + claudeDir},
 		Shares: []client.Share{{Path: claudeDir}},
+	}, in)
+	in, err = box.SignIn(grok)
+	require.NoError(t, err)
+	assert.Equal(t, SignIn{
+		Env:    []string{"GROK_AUTH_PATH=" + filepath.Join(grokDir, "auth.json")},
+		Shares: []client.Share{{Path: grokDir}},
 	}, in)
 	in, err = box.SignIn(codex)
 	require.NoError(t, err)
@@ -77,6 +83,7 @@ func TestSignIn(t *testing.T) {
 			"CLAUDE_SECURESTORAGE_CONFIG_DIR",
 		}},
 		{codex, []string{"CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_FEDERATION_RULE_ID", "CODEX_HOME", "HOME"}},
+		{grok, []string{"XAI_API_KEY", "GROK_CODE_XAI_API_KEY", "GROK_AUTH", "GROK_AUTH_PROVIDER_COMMAND", "GROK_AUTH_PATH"}},
 	} {
 		for _, name := range tc.own {
 			box.stepEnv = map[string]string{name: "/work/" + name}
@@ -136,6 +143,13 @@ func TestSignInRegisteredAgent(t *testing.T) {
 	in, err = box.SignIn(claude)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"CLAUDE_SECURESTORAGE_CONFIG_DIR=" + dir}, in.Env)
+
+	// A key does not take the place of the sign-in, which grok uses first.
+	dir = signIn("grok-work", "auth.json")
+	box.stepEnv["XAI_API_KEY"] = "own"
+	in, err = box.SignIn(registeredAgent("grok"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"GROK_AUTH_PATH=" + filepath.Join(dir, "auth.json"), "GROK_HOME=/root/.grok-work"}, in.Env)
 }
 
 // registeredAgent returns the registered agent cli-work of cli.
@@ -172,6 +186,8 @@ func TestNotSignedIn(t *testing.T) {
 			`claude found no sign-in, although Dagu gave it the one of the namespace: sign it in again with "dagu sandbox sign-in claude", or update the claude of the image`},
 		{"OwnFolder", &Sandbox{namespace: storage.Namespace{Name: namespace.DefaultName}}, "codex", SignIn{Own: "CODEX_HOME"},
 			`codex has no sign-in in the folder that the step names in CODEX_HOME: sign it in there, or leave CODEX_HOME out of the step to use the sign-in of "dagu sandbox sign-in codex"`},
+		{"OwnFile", &Sandbox{namespace: storage.Namespace{Name: namespace.DefaultName}}, "grok", SignIn{Own: "GROK_AUTH_PATH"},
+			`grok has no sign-in in the file that the step names in GROK_AUTH_PATH: sign it in there, or leave GROK_AUTH_PATH out of the step to use the sign-in of "dagu sandbox sign-in grok"`},
 		{"OwnKey", &Sandbox{namespace: storage.Namespace{Name: namespace.DefaultName}}, "claude", SignIn{Own: "ANTHROPIC_API_KEY"}, ""},
 		{"OwnToken", &Sandbox{namespace: storage.Namespace{Name: namespace.DefaultName}}, "codex", SignIn{Own: "CODEX_ACCESS_TOKEN"}, ""},
 		{"OwnProvider", &Sandbox{namespace: storage.Namespace{Name: namespace.DefaultName}}, "claude", SignIn{Own: "CLAUDE_CODE_USE_BEDROCK"}, ""},

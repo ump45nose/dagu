@@ -895,6 +895,50 @@ func TestChatTurnExit(t *testing.T) {
 	}
 }
 
+// A turn stops a CLI that reports another folder than that of the turn, and
+// not one that names the folder in another way or that reports none.
+func TestChatTurnFolder(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	adapter := &agentcli.Conversation{WorkDirOf: func(line []byte) (string, bool) {
+		dir, ok := strings.CutPrefix(string(line), "folder ")
+		return dir, ok
+	}}
+	for name, tc := range map[string]struct {
+		stdout string
+		stops  int
+	}{
+		"same":  {"start\nfolder " + folder + "\nfolder /other\n", 0},
+		"alias": {"folder " + filepath.Join(folder, ".") + "/\n", 0},
+		"other": {"start\nfolder " + t.TempDir() + "\n", 1},
+		"none":  {"start\n", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			turn, stops := &chatTurn{adapter: adapter, workDir: folder}, 0
+			check := turn.checkFolder(func() { stops++ })
+			for line := range strings.Lines(tc.stdout) {
+				check([]byte(strings.TrimSuffix(line, "\n")))
+			}
+			err := turn.folderError()
+			assert.Equal(t, tc.stops, stops)
+			if tc.stops == 0 {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorContains(t, err, "not in the working directory")
+		})
+	}
+}
+
+// Each turn sets the variables of its adapter and drops those that the adapter
+// refuses.
+func TestChatTurnEnviron(t *testing.T) {
+	t.Parallel()
+	turn := &chatTurn{adapter: &agentcli.Conversation{Env: []string{"CLI_SESSION"}, SetEnv: []string{"CLI_INDEX=0"}}}
+	assert.Equal(t, []string{"A=1", "CLI_INDEX=0"}, turn.environ([]string{"CLI_SESSION=other", "A=1"}))
+}
+
 // The sandbox finds the conversation and the state of a session where claude
 // looks for them, also in the folder of an attempt on a model connection. The
 // files are in a folder of this host that the sandbox does not see otherwise,

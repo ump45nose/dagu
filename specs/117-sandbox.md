@@ -74,9 +74,9 @@ there for `test`, and for later runs.
   Otherwise it is idle, whether it runs, [is stopping](#when-a-sandbox-stops) or is stopped.
 - **Agent CLI**: a coding agent that runs as a command-line program, such as `claude`.
 - **Namespace**: a separate set of DAGs and runs on one server. Each namespace has its own sandboxes.
-- **Namespace sign-in**: a sign-in of `antigravity`, `claude` or `codex` that a person makes once for the steps of a
-  namespace on one host. A [registered agent](067-harness.md#registered-agents) of `claude` or `codex`, such as
-  `codex-work`, has one of its own.
+- **Namespace sign-in**: a sign-in of `antigravity`, `claude`, `codex` or `grok` that a person makes once for the
+  steps of a namespace on one host. A [registered agent](067-harness.md#registered-agents) of `claude`, `codex` or
+  `grok`, such as `codex-work`, has one of its own.
 
 ## What a sandbox protects against
 
@@ -794,7 +794,7 @@ conversation with an ACP agent, which would need a named sandbox that outlives i
 
 Dagu never uses the agent CLI of the host. It looks for the CLI in the sandbox, in the `PATH` of the step.
 When it is not there, Dagu can add the vendor's Linux build of these CLIs: `antigravity`, `claude`, `codex`,
-`copilot`, `goose`, `kimi` and `opencode`.
+`copilot`, `goose`, `grok`, `kimi` and `opencode`.
 
 - Dagu downloads the build once for the host, checks it against a known digest, and shares it with the
   sandbox read-only. It picks the build that fits the image, also for an Alpine image. The log of the step
@@ -822,21 +822,21 @@ of these ways:
   sign-in in the sandbox.
 - **A model connection**, whose key [stays on the host](#model-connections-and-mcp-servers). A
   [driven provider](091-agent-node.md#driven-providers) of `agent.run` always uses one in a sandbox.
-- **A namespace sign-in.** A person signs `antigravity`, `claude` or `codex` in once, and the `harness.run` steps
-  of a namespace use it. See [Sign-in for a namespace](#sign-in-for-a-namespace).
+- **A namespace sign-in.** A person signs `antigravity`, `claude`, `codex` or `grok` in once, and the
+  `harness.run` steps of a namespace use it. See [Sign-in for a namespace](#sign-in-for-a-namespace).
 - **A sign-in in a named sandbox.** A person runs the CLI there once, for example with
   `dagu sandbox shell dev -- copilot`. This also works before a step used the sandbox. The sign-in lasts as
   long as the sandbox.
 
-When `antigravity`, `claude`, `codex`, `copilot` or `gemini` has neither a key nor a sign-in, the error of the
-step names the variable for the key and the command for the sign-in. The command is `dagu sandbox sign-in` for
-`antigravity`, `claude` and `codex`, and `dagu sandbox shell` for the other two. For a run on a worker, the error also
-names the worker on whose host the command must run.
+When `antigravity`, `claude`, `codex`, `copilot`, `gemini` or `grok` has neither a key nor a sign-in, the error of
+the step names the variable for the key and the command for the sign-in. The command is `dagu sandbox sign-in` for
+`antigravity`, `claude`, `codex` and `grok`, and `dagu sandbox shell` for the other two. For a run on a worker, the
+error also names the worker on whose host the command must run.
 
 ### Sign-in for a namespace
 
-A person can sign `antigravity`, `claude` and `codex` in once for all steps of a namespace on a host. This command signs
-`codex` in for the namespace `shop`:
+A person can sign `antigravity`, `claude`, `codex` and `grok` in once for all steps of a namespace on a host. This
+command signs `codex` in for the namespace `shop`:
 
 ```sh
 dagu sandbox sign-in --namespace shop codex
@@ -855,8 +855,8 @@ steps:
 ```
 
 Every `harness.run` step of the namespace that runs in a sandbox on this host uses the sign-in, with
-`antigravity`, `claude` or `codex` as its `provider` or in `fallback`, unless [another access](#which-access-a-cli-uses)
-comes first. These do not use it:
+`antigravity`, `claude`, `codex` or `grok` as its `provider` or in `fallback`, unless
+[another access](#which-access-a-cli-uses) comes first. These do not use it:
 
 - a [custom CLI](067-harness.md#adding-a-cli) of `harnesses`, even when it runs the same program
 - `agent.run`, because in a sandbox it runs these CLIs only on a model connection
@@ -919,14 +919,15 @@ counts as a sign-in that a person made there. Delete the sandbox to remove it.
 
 #### Which access a CLI uses
 
-`antigravity`, `claude` and `codex` use the first of these that the step has:
+`antigravity`, `claude`, `codex` and `grok` use the first of these that the step has:
 
 1. the model connection of the step
 2. a credential in the variables of the step
 3. the namespace sign-in
 4. what the sandbox has, such as a sign-in that a person made in a named sandbox
 
-There is one exception: `antigravity` and `codex` prefer a sign-in in their named sandbox to the namespace sign-in.
+There are two exceptions: `antigravity` and `codex` prefer a sign-in in their named sandbox to the namespace sign-in,
+and `grok` prefers one to a key or a login in the variables of the step, except `GROK_AUTH_PATH`.
 
 A registered agent such as `claude-work` uses only the first three. When it has none of them, its attempt fails
 before the CLI starts, since what the sandbox has can be the login of another agent. With its namespace
@@ -941,6 +942,7 @@ sets does not count.
 | `antigravity` | The key: `GEMINI_API_KEY`. Also `HOME`, because `antigravity` keeps its sign-in there, and a variable that chooses another way to sign in, `AGY_ADC_AUTH` and `AGY_LLM_GATEWAY_URL`. |
 | `claude` | The key or a token: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`. Also a variable that chooses another model provider, profile or credential folder, such as `CLAUDE_CODE_USE_BEDROCK`. |
 | `codex` | The key or a token: `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN`, or `OPENAI_FEDERATION_RULE_ID` for workload identity. Also `CODEX_HOME` and `HOME`, because `codex` keeps its sign-in in the folder that they name. For an agent such as `codex-work`, `HOME` does not count. |
+| `grok` | The key or a login: `XAI_API_KEY`, `GROK_CODE_XAI_API_KEY`, `GROK_AUTH`. Also `GROK_AUTH_PROVIDER_COMMAND`, which names a command that signs `grok` in, and `GROK_AUTH_PATH`, which names the file of its sign-in. For an agent such as `grok-work`, only `GROK_AUTH_PATH` counts, because `grok` prefers a stored login to the others. |
 
 `antigravity` reads `GEMINI_API_KEY` only with the setting `modelProvider`. A step with a key passes the options
 `settings: '{"modelProvider":"gemini"}'` and `dangerously-skip-permissions: true`, since Dagu adds the second one
@@ -989,6 +991,7 @@ These rules hold for a driven provider:
 | `droid` | `/etc/factory` |
 | `gemini` | `/etc/gemini-cli` |
 | `goose` | `/etc/goose` |
+| `grok` | `/etc/grok`, and `/etc/claude-code` |
 | `kilo` | `/etc/kilo` |
 | `kimi` | `/etc/kimi/code` |
 | `opencode` | `/etc/opencode` |
@@ -1543,7 +1546,7 @@ sandbox, and not what they used.
 
 **Sign-in.** When a `harness.run` step failed, the details help an admin to sign its CLI in:
 
-- **`antigravity`, `claude` or `codex` had neither a sign-in nor a key.** The details offer a
+- **`antigravity`, `claude`, `codex` or `grok` had neither a sign-in nor a key.** The details offer a
   [namespace sign-in](#sign-in-for-a-namespace) for the namespace of the run, on the host where the step
   ran. When it succeeds in the terminal of the UI, the UI then opens the retry of the step, for a person
   who can retry it.
@@ -1570,7 +1573,7 @@ undo takes it back.
 
 ### Notice before a run
 
-The page of a DAG shows a notice when a `harness.run` step would run `antigravity`, `claude` or `codex` in a
+The page of a DAG shows a notice when a `harness.run` step would run `antigravity`, `claude`, `codex` or `grok` in a
 sandbox without a model connection, a credential of its own, or a
 [namespace sign-in](#sign-in-for-a-namespace). It shows to people who can run the DAG, once for each CLI
 and each registered agent, and names the agent and the host.

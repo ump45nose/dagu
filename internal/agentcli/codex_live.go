@@ -4,9 +4,7 @@
 package agentcli
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 )
@@ -61,7 +59,7 @@ func codexActivities() func(line []byte) []Activity {
 	// completed.
 	message := ""
 	return func(line []byte) []Activity {
-		event, ok := parseCodexLiveEvent(line)
+		event, ok := parseEvent[codexLiveEvent](line)
 		if !ok {
 			return nil
 		}
@@ -96,21 +94,6 @@ func codexActivities() func(line []byte) []Activity {
 		}
 		return activities
 	}
-}
-
-// parseCodexLiveEvent reads one line of the stream. It reports false for a
-// line that is not a JSON object. A field of an unexpected type stays at its
-// zero value.
-func parseCodexLiveEvent(line []byte) (*codexLiveEvent, bool) {
-	line = bytes.TrimSpace(line)
-	if len(line) == 0 || line[0] != '{' {
-		return nil, false
-	}
-	var event codexLiveEvent
-	if err := json.Unmarshal(line, &event); err != nil && !errors.As(err, new(*json.UnmarshalTypeError)) {
-		return nil, false
-	}
-	return &event, true
 }
 
 // call returns the name of the tool that the item calls and what the call

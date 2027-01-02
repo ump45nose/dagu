@@ -30,6 +30,9 @@ type Invocation struct {
 	// CLI, or is empty. With skills, it may name only the working directory
 	// of the step, where the skills are installed.
 	WorkDirOption string
+	// WorkDirAlias is another name of WorkDirOption, or is empty. No attempt
+	// with skills can use it.
+	WorkDirAlias string
 	// LeadingKeys are keys whose flags come before those of every other key,
 	// in this order, for a CLI that stops reading some of its options at
 	// the first option it does not know.
@@ -340,8 +343,8 @@ func argOption(arg string) (option string, ok bool) {
 }
 
 // WorkDirArgsError returns the error of args, the arguments of args of an
-// attempt with skills, when they hold WorkDirOption, which would move the
-// working directory of the CLI away from its skills, or a short option of
+// attempt with skills, when they hold WorkDirOption or its alias, which would
+// move the working directory of the CLI away from its skills, or a short option of
 // a CLI that has WorkDirOption, since Dagu cannot tell which option a short
 // option names.
 func (inv Invocation) WorkDirArgsError(args []string) error {
@@ -354,7 +357,7 @@ func (inv Invocation) WorkDirArgsError(args []string) error {
 		case !ok:
 		case isShortOption(option):
 			return fmt.Errorf("harness: with skills, Dagu cannot tell whether the short option %q sets the working directory of the CLI; pass its long form in args", option)
-		case option == "--"+inv.WorkDirOption:
+		case inv.setsWorkDir(strings.TrimPrefix(option, "--")):
 			return fmt.Errorf("harness: with skills, args cannot hold %s; use step working_dir", option)
 		}
 	}
@@ -363,21 +366,26 @@ func (inv Invocation) WorkDirArgsError(args []string) error {
 
 // WorkDirOptionsError returns the error of options, the options of an attempt
 // with skills, when a key other than WorkDirOption passes that option, such as
-// one that carries its value after an "=". The caller checks the value of
-// WorkDirOption itself.
+// its alias or one that carries its value after an "=". The caller checks the
+// value of WorkDirOption itself.
 func (inv Invocation) WorkDirOptionsError(options map[string]any) error {
 	if inv.WorkDirOption == "" {
 		return nil
 	}
 	for key := range options {
-		if key == inv.WorkDirOption || key == ir.HarnessArgsKey || IsReservedKey(key) || optionName(key) != inv.WorkDirOption {
+		if key == inv.WorkDirOption || key == ir.HarnessArgsKey || IsReservedKey(key) || !inv.setsWorkDir(optionName(key)) {
 			continue
 		}
 		if len(appendFlags(nil, inv, options, []string{key})) != 0 {
-			return fmt.Errorf("harness: with skills, option --%s is not allowed in this form; use step working_dir", inv.WorkDirOption)
+			return fmt.Errorf("harness: with skills, option --%s is not allowed in this form; use step working_dir", optionName(key))
 		}
 	}
 	return nil
+}
+
+// setsWorkDir reports whether name is WorkDirOption or WorkDirAlias.
+func (inv Invocation) setsWorkDir(name string) bool {
+	return name == inv.WorkDirOption || name != "" && name == inv.WorkDirAlias
 }
 
 // isShortOption reports whether option, which argOption returns, is a short

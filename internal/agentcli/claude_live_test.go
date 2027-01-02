@@ -112,6 +112,13 @@ func TestLiveApplies(t *testing.T) {
 	}
 	assert.False(t, (*Live)(nil).Applies(nil))
 
+	// Options of grok that change its events do so too.
+	live = registry["grok"].Live
+	assert.True(t, live.Applies(args("--always-approve")))
+	for _, options := range []map[string]any{{"json_schema": "{}"}, {"include_partial_messages": true}, args("--stream-partial-output")} {
+		assert.False(t, live.Applies(options), options)
+	}
+
 	// Only an option that reaches kimi does so.
 	live = registry["kimi"].Live
 	for _, options := range []map[string]any{

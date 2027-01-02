@@ -100,7 +100,7 @@ func (s *Sandbox) signIn(agent agentcli.Provider) (SignIn, error) {
 func reach(in *agentcli.SignIn, dir string, env []string) (SignIn, error) {
 	out := SignIn{Shares: []client.Share{{Path: dir}}}
 	if in.Env != "" {
-		out.Env = []string{in.Env + "=" + dir}
+		out.Env = []string{in.Variable(dir)}
 		return out, nil
 	}
 	home := cmp.Or(valueOf(env, in.Home), path.Join(valueOf(env, "HOME"), in.HomeDir))
@@ -145,8 +145,12 @@ func (s *Sandbox) NotSignedIn(agent agentcli.Provider, binary string, in SignIn)
 	signIn := s.signInCommand(agent.Name)
 	switch {
 	case slices.Contains(cli.Sandbox.SignIn.FolderVars(), in.Own):
-		return fmt.Sprintf("%s has no sign-in in the folder that the step names in %s: sign it in there, or leave %s out of the step to use the sign-in of %q%s",
-			name, in.Own, in.Own, signIn, where)
+		place := "folder"
+		if cli.Sandbox.SignIn.EnvFile != "" {
+			place = "file"
+		}
+		return fmt.Sprintf("%s has no sign-in in the %s that the step names in %s: sign it in there, or leave %s out of the step to use the sign-in of %q%s",
+			name, place, in.Own, in.Own, signIn, where)
 	case in.Own != "":
 		// The step gave the CLI its key, a token, or another provider:
 		// the error of the CLI says what failed.
@@ -219,10 +223,10 @@ type SignInSandbox struct {
 	program string
 	build   *clicache.Held
 	// pending is the folder in which the CLI writes its credential, which
-	// the variable folderVar names, and tools the folder of build.
-	pending   *storage.PendingSignIn
-	folderVar string
-	tools     []client.Share
+	// it finds by the variable pendingEnv, and tools the folder of build.
+	pending    *storage.PendingSignIn
+	pendingEnv string
+	tools      []client.Share
 	// signedIn tells that Close kept a credential.
 	signedIn bool
 }
@@ -249,16 +253,14 @@ func OpenSignIn(ctx context.Context, host storage.Host, req SignInRequest) (_ *S
 		return nil, err
 	}
 	s := &SignInSandbox{
-		host:    host,
-		ns:      req.Namespace,
-		run:     ir.DAGRunRef{Name: signInRun, ID: uuid.NewString()},
-		attempt: "1",
-		args:    c.Sandbox.SignIn.Args,
-		program: c.Harness.Binary,
-		pending: pending,
-		// The CLI writes its credential in the folder of this variable:
-		// the one of the credential alone, or else its own.
-		folderVar: cmp.Or(c.Sandbox.SignIn.Env, c.Sandbox.SignIn.Home),
+		host:       host,
+		ns:         req.Namespace,
+		run:        ir.DAGRunRef{Name: signInRun, ID: uuid.NewString()},
+		attempt:    "1",
+		args:       c.Sandbox.SignIn.Args,
+		program:    c.Harness.Binary,
+		pending:    pending,
+		pendingEnv: c.Sandbox.SignIn.Variable(pending.Dir),
 	}
 	s.box, err = client.Open(ctx, host, client.Request{
 		Namespace: req.Namespace,
@@ -307,7 +309,7 @@ func (s *SignInSandbox) Command(ctx context.Context, vars []string) (*guest.Cmd,
 	if err != nil {
 		return nil, err
 	}
-	cmd.Env = slices.Concat(commandEnv(s.box.Env(), nil), []string{s.folderVar + "=" + s.pending.Dir}, vars)
+	cmd.Env = slices.Concat(commandEnv(s.box.Env(), nil), []string{s.pendingEnv}, vars)
 	cmd.Dir = signInDir
 	return cmd, nil
 }

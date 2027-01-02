@@ -56,7 +56,7 @@ func init() {
 			BridgeMissed:  bridgeUnreached,
 			GatewayMissed: gatewayUnreached,
 			ToolCalls:     streamCalls,
-			SystemDir:     openCodeSystemDir,
+			SystemDirs:    []string{openCodeSystemDir},
 		},
 		Sandbox: &Sandbox{
 			Unattended: map[string]any{"auto": true},

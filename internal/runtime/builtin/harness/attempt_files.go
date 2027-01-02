@@ -152,10 +152,10 @@ func (f *attemptFiles) close(log io.Writer) {
 	f.folders, f.home, f.written = nil, "", nil
 }
 
-// writePrivateFile writes content to the new file name, a slash path in dir,
-// with the mode 0600, makes the missing folders of name with the mode 0700,
-// and returns the path of the file. The write fails, and follows no link out
-// of dir, when name exists or leaves dir.
+// writePrivateFile adds content to the end of the file name, a slash path in
+// dir, and returns the path of the file. It makes a missing file with the mode
+// 0600 and the missing folders of name with the mode 0700. The write fails, and
+// follows no link out of dir, when name leaves dir.
 func writePrivateFile(dir, name string, content []byte) (string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -173,7 +173,7 @@ func writePrivateFile(dir, name string, content []byte) (string, error) {
 			return "", err
 		}
 	}
-	file, err := root.OpenFile(rel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	file, err := root.OpenFile(rel, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", err
 	}

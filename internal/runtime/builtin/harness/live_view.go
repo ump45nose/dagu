@@ -87,15 +87,19 @@ func (v *liveView) args() []string {
 	return v.live.Args
 }
 
-// follow starts to show what the CLI, which has started, writes to spool.
-// The caller calls end once the CLI exited.
-func (v *liveView) follow(spool *os.File) {
+// follow starts to show what the CLI, which has started, writes to spool, and
+// passes each line to check, unless check is nil. The caller calls end once the
+// CLI exited.
+func (v *liveView) follow(spool *os.File, check func(line []byte)) {
 	if v == nil {
 		return
 	}
 	go func() {
 		defer close(v.shown)
 		followLines(spool.Name(), v.exited, func(line []byte) bool {
+			if check != nil {
+				check(line)
+			}
 			for _, activity := range v.activities(line) {
 				v.show(activity)
 			}

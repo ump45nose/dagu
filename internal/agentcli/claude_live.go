@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,10 @@ const (
 	claudeFileKey     = "file_path"
 	claudeNotebookKey = "notebook_path"
 )
+
+// filePathKeys are the fields of every CLI that callDetail shows as a path from
+// the working directory.
+var filePathKeys = []string{claudeFileKey, claudeNotebookKey, antigravityPathKey, grokFileKey, grokDirectoryKey}
 
 // claudeActivities is the Activities of claude.
 func claudeActivities() func(line []byte) []Activity {
@@ -103,7 +108,7 @@ func callDetail(name string, arguments json.RawMessage, keys []string, dir strin
 			if value, ok := input[key]; !ok || json.Unmarshal(value, &detail) != nil {
 				continue
 			}
-			if key == claudeFileKey || key == claudeNotebookKey || key == antigravityPathKey {
+			if slices.Contains(filePathKeys, key) {
 				return pathBelow(dir, detail)
 			}
 			return detail

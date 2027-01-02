@@ -65,11 +65,12 @@ func init() {
 			Harness: &MCPHarness{
 				// The definition of an agent can leave the servers out.
 				Refused: Refusal{"agent"},
+				Deliver: antigravityDeliver,
 				Approve: antigravityApprove,
 			},
 		},
 		Agent: &Driver{
-			SystemDir:  antigravitySystemDir,
+			SystemDirs: []string{antigravitySystemDir},
 			Build:      antigravityCommand,
 			Read:       parseAntigravityStream,
 			Activities: antigravityActivities,

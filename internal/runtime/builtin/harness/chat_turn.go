@@ -88,23 +88,30 @@ type chatTurn struct {
 	system    string
 	skillList string
 	record    dagrun.ConversationTurn
-	// harness tells that the turn is one of harness.run, and shell that its CLI
-	// can run commands.
-	harness bool
-	shell   bool
+	// harness tells that the turn is one of harness.run, connected that it has a
+	// model connection, and shell that its CLI can run commands.
+	harness   bool
+	connected bool
+	shell     bool
 	// setup is the content of turnSetupFile that the turn adds, or nil.
 	setup []byte
 	// root is the root DAG-run and name the conversation of the turn.
 	root ir.DAGRunRef
 	name string
-	// cli is the name of the CLI. dir is the folder in which the CLI writes its
-	// files, folder the one in it, a slash path, that holds those of the
-	// conversation, and placed removes them. They are unset before the files of
-	// the head are placed.
-	cli    string
-	dir    string
-	folder string
-	placed *agentturn.Turn
+	// cli is the name of the CLI. workDir is its working directory, dir the
+	// folder in which it writes its files, folder the one in it, a slash path,
+	// that holds those of the conversation, and placed removes them. They are
+	// unset before the files of the head are placed.
+	cli     string
+	workDir string
+	dir     string
+	folder  string
+	placed  *agentturn.Turn
+	// rewritten holds the SHA-256 of each file that the turn placed in the form
+	// of Rewrite of adapter, by its name.
+	rewritten map[string]string
+	// strayed is the error of checkFolder.
+	strayed error
 	// exited tells that the CLI exited on its own, with success or failure,
 	// and reply is the stdout of a harness.run CLI that did, up to the
 	// limit of the step's output.
@@ -156,7 +163,7 @@ func (e *harnessExecutor) startChatTurn(ctx context.Context, cfg providerConfig,
 		return nil, errors.New("chat: the conversation belongs to an ACP agent, which a CLI turn cannot continue")
 	}
 	t.adapter, t.cli, t.turn, t.effort = adapter, cli.Name, agentcli.Turn{Resume: len(t.head.Files) > 0}, cfg.effort
-	t.harness, t.shell = harness, harness
+	t.harness, t.connected, t.shell = harness, cfg.connection != "", harness
 	if run := e.step.AgentRun; run != nil && run.CLI != nil && run.CLI.Builtin != nil {
 		t.shell = run.CLI.Builtin.Shell != nil
 	}
@@ -352,15 +359,16 @@ func (t *chatTurn) args() []string {
 }
 
 // environ returns env without the variables that make the CLI select,
-// fork, or move a session.
+// fork, or move a session, and with those that each turn sets.
 func (t *chatTurn) environ(env []string) []string {
 	if t == nil {
 		return env
 	}
-	return slices.DeleteFunc(env, func(entry string) bool {
+	env = slices.DeleteFunc(env, func(entry string) bool {
 		key, _, _ := strings.Cut(entry, "=")
 		return t.adapter.RefusesEnv(key)
 	})
+	return append(env, t.adapter.SetEnv...)
 }
 
 // place puts the files of the head where the CLI reads them when it runs
@@ -428,6 +436,49 @@ func (t *chatTurn) placeInSandbox(ctx context.Context, env []string, workDir str
 	return shares, nil
 }
 
+// checkFolder returns what reads each line of the stdout of the CLI of the turn
+// until one reports the folder that the CLI works in. When that is not the folder
+// of the turn, it stops the CLI with stop, so that the CLI does no work there, and
+// the turn has an error in strayed. It is nil for a CLI that needs no check.
+func (t *chatTurn) checkFolder(stop func()) func(line []byte) {
+	if t == nil || t.adapter.WorkDirOf == nil {
+		return nil
+	}
+	reported := false
+	return func(line []byte) {
+		if reported {
+			return
+		}
+		var dir string
+		if dir, reported = t.adapter.WorkDirOf(line); reported && !sameFolder(dir, t.workDir) {
+			t.strayed = fmt.Errorf("chat: the CLI continues the conversation in %q, not in the working directory %q", dir, t.workDir)
+			stop()
+		}
+	}
+}
+
+// folderError returns the error of a CLI that worked in another folder than that
+// of the turn. The caller waits for the last call of what checkFolder returned.
+func (t *chatTurn) folderError() error {
+	if t == nil {
+		return nil
+	}
+	return t.strayed
+}
+
+// sameFolder reports whether a and b are paths of one folder.
+func sameFolder(a, b string) bool {
+	if a == b {
+		return true
+	}
+	first, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	second, err := os.Stat(b)
+	return err == nil && os.SameFile(first, second)
+}
+
 // fill records the folders of placement in the journal of the turns, with
 // attemptDir, the private folder of the attempt that holds them, if any, and
 // homeDir, that of a CLI in a sandbox, if any. It puts the files of the head
@@ -440,12 +491,13 @@ func (t *chatTurn) fill(ctx context.Context, workDir string, placement agentcli.
 	}); err != nil {
 		return fmt.Errorf("chat: %w", err)
 	}
-	t.dir, t.folder = placement.Dir, placement.Folder
+	t.workDir, t.dir, t.folder = workDir, placement.Dir, placement.Folder
 	root, err := t.openFolder()
 	if err != nil {
 		return fmt.Errorf("chat: open the folder of the conversation: %w", err)
 	}
 	defer func() { _ = root.Close() }()
+	t.rewritten = map[string]string{}
 	var setup []byte
 	if _, err := t.conv.ReadFiles(ctx, func(file dagrun.ConversationFile, data io.Reader) error {
 		if t.adapter.KeepsSetup && file.Name == turnSetupFile {
@@ -454,12 +506,16 @@ func (t *chatTurn) fill(ctx context.Context, workDir string, placement agentcli.
 			return err
 		}
 		return writeConversationFile(root, file.Name, func(w io.Writer) error {
-			if t.adapter.Rewrite != nil {
-				return t.adapter.Rewrite(w, file.Name, data, agentcli.Continuation{
-					WorkDir: workDir, Effort: t.effort, System: t.system, SkillList: t.skillList,
-				})
+			if t.adapter.Rewrite == nil {
+				_, err := io.Copy(w, data)
+				return err
 			}
-			_, err := io.Copy(w, data)
+			placed := sha256.New()
+			err := t.adapter.Rewrite(io.MultiWriter(w, placed), file.Name, data, agentcli.Continuation{
+				ID: t.turn.ID, Driven: !t.harness, Connected: t.connected,
+				WorkDir: workDir, Effort: t.effort, System: t.system, SkillList: t.skillList,
+			})
+			t.rewritten[file.Name] = hex.EncodeToString(placed.Sum(nil))
 			return err
 		})
 	}); err != nil {
@@ -607,7 +663,7 @@ func (t *chatTurn) collect(root *os.Root, names []string) (updates []dagrun.Conv
 }
 
 // fileUpdate returns the update of the file name of the CLI in root, and
-// false for a file that the turn did not change.
+// false for a file that the CLI did not change.
 func (t *chatTurn) fileUpdate(root *os.Root, name string) (dagrun.ConversationFileUpdate, bool, error) {
 	reader := &fileReader{root: root, name: filepath.FromSlash(name)}
 	update := dagrun.ConversationFileUpdate{Name: name, Data: reader}
@@ -625,19 +681,27 @@ func (t *chatTurn) fileUpdate(root *os.Root, name string) (dagrun.ConversationFi
 	if err != nil {
 		return update, false, err
 	}
-	if info.Size() < at.Size {
+	hash := sha256.New()
+	if info.Size() >= at.Size {
+		if _, err := io.CopyN(hash, file, at.Size); err != nil {
+			return update, false, err
+		}
+		if hex.EncodeToString(hash.Sum(nil)) == at.SHA256 {
+			// The file is at the end of its bytes at the head.
+			update.Append, reader.offset = true, at.Size
+			return update, info.Size() > at.Size, nil
+		}
+	}
+	placed, ok := t.rewritten[name]
+	if !ok {
 		return update, true, nil
 	}
-	hash := sha256.New()
-	if _, err := io.CopyN(hash, file, at.Size); err != nil {
+	// A CLI that ended early can have left the file as Rewrite made it. The
+	// store then keeps its own form, from which Rewrite starts again.
+	if _, err := io.Copy(hash, file); err != nil {
 		return update, false, err
 	}
-	if hex.EncodeToString(hash.Sum(nil)) != at.SHA256 {
-		return update, true, nil
-	}
-	// The file is at the end of its bytes at the head.
-	update.Append, reader.offset = true, at.Size
-	return update, info.Size() > at.Size, nil
+	return update, hex.EncodeToString(hash.Sum(nil)) != placed, nil
 }
 
 // fileReader reads the file name of root from offset. It opens the file

@@ -4,7 +4,9 @@
 package agentcli
 
 import (
+	"cmp"
 	"maps"
+	"path/filepath"
 	"slices"
 
 	"github.com/dagucloud/dagu/v3/internal/ir"
@@ -44,8 +46,11 @@ type SignIn struct {
 	Files []string
 	// Env names the variable by which the CLI finds the folder of its
 	// credential apart from its other files. A command gets it with the
-	// folder of the sign-in.
+	// folder of the sign-in, or with EnvFile in it.
 	Env string
+	// EnvFile is the one of Files that Env names, or "" when Env names the
+	// folder.
+	EnvFile string
 	// Home names the variable of the folder of a CLI without Env, which
 	// keeps its credential there with its other files, and HomeDir that
 	// folder in HOME while the variable is not set. A command sees each of
@@ -64,6 +69,12 @@ type SignIn struct {
 	// to open in a browser anywhere, and then takes the code that the page
 	// shows, or waits until the code that it shows is entered there.
 	Args []string
+}
+
+// Variable returns the variable by which the CLI finds or writes its
+// credential in dir, a folder that holds Files: Env, or else Home.
+func (in *SignIn) Variable(dir string) string {
+	return cmp.Or(in.Env, in.Home) + "=" + filepath.Join(dir, in.EnvFile)
 }
 
 // FolderVars returns the variables by which the CLI finds the folder of its

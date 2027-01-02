@@ -59,7 +59,7 @@ func init() {
 			BridgeMissed:  bridgeUnreached,
 			GatewayMissed: gatewayUnreached,
 			ToolCalls:     streamCalls,
-			SystemDir:     kiloSystemDir,
+			SystemDirs:    []string{kiloSystemDir},
 		},
 	})
 }
