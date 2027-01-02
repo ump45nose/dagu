@@ -60,12 +60,12 @@ func TestAgentChatStepErrors(t *testing.T) {
 steps:
   - action: agent.run
     with: { provider: gemini, prompt: Hi., chat: true }
-`, `the provider "gemini" cannot hold a conversation in agent.run; use "claude" or "codex"`},
+`, `the provider "gemini" cannot hold a conversation in agent.run; use "claude" or "codex" or "kimi"`},
 		{"codex harness.run", `
 steps:
   - action: harness.run
     with: { provider: codex, prompt: Hi., chat: true }
-`, `the provider "codex" cannot hold a conversation in harness.run; use "claude"`},
+`, `the provider "codex" cannot hold a conversation in harness.run; use "claude" or "kimi"`},
 		{"DAG-level harness", `
 harness: { provider: claude, chat: true }
 steps:
@@ -176,7 +176,7 @@ steps:
 steps:
   - action: harness.run
     with: { provider: codex, prompt: Hi., conversation: main }
-`, `the provider "codex" cannot hold a conversation in harness.run; use "claude"`},
+`, `the provider "codex" cannot hold a conversation in harness.run; use "claude" or "kimi"`},
 		{"session", `
 steps:
   - action: harness.run

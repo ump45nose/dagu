@@ -1296,6 +1296,30 @@ func validateHarnessMCPServers(dag *ir.DAG) ir.ErrorList {
 	return errs
 }
 
+// validateHarnessConnections checks that each harness.run attempt with MCP
+// servers or a conversation has a model connection when its CLI takes them only
+// there. llm.connection of the DAG counts: whether an attempt inherits it depends
+// on ai.require_connections, which the start of the step reads.
+func validateHarnessConnections(dag *ir.DAG) ir.ErrorList {
+	var errs ir.ErrorList
+	walkSteps(dag, func(step ir.Step, path string) {
+		if step.ExecutorConfig.Type != "harness" || step.AgentRun != nil ||
+			step.HarnessMCPServers == nil && !step.AskUser && !step.HoldsConversation() {
+			return
+		}
+		uses := agentcli.ModelConnections(step, dag.Harnesses, dag.LLM, true)
+		for i, attempt := range ir.HarnessAttempts(step.ExecutorConfig.Config) {
+			if slices.ContainsFunc(uses, func(use agentcli.ModelConnection) bool { return use.Attempt == i }) {
+				continue
+			}
+			if err := agentcli.Resolve(harnessProviderName(attempt), dag.Harnesses).HarnessConnectionError(); err != nil {
+				errs = append(errs, ir.NewValidationError(path+"."+harnessAttemptField(i)+ir.HarnessConnectionKey, nil, err))
+			}
+		}
+	})
+	return errs
+}
+
 // harnessRunsRemotely reports whether every provider attempt of a harness step
 // connects to a remote ACP agent, which has no local workspace.
 func harnessRunsRemotely(config map[string]any, defs ir.HarnessDefinitions) bool {
@@ -1579,6 +1603,7 @@ func (s *dagBuildState) validateResult() {
 			}
 			s.errs = append(s.errs, validateHarnessMCPServers(s.result)...)
 			s.errs = append(s.errs, validateChatSteps(s.result)...)
+			s.errs = append(s.errs, validateHarnessConnections(s.result)...)
 			s.errs = append(s.errs, validateAgentRunConnections(s.result)...)
 		}
 		if err := ValidateSteps(s.result); err != nil {

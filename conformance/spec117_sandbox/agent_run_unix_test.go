@@ -95,7 +95,8 @@ printf '{"type":"completion","finalText":"%s"}\n' "$reply"
 // that holds a secret keeps the CLI from starting. With no built-in tool,
 // the CLI runs in an empty folder and sees neither the folders of the step
 // nor the system settings of the CLI, which the other commands of the
-// sandbox see. With one, it runs in the working directory and sees the
+// sandbox see, and which a harness.run step on a connection does not see
+// either. With one, it runs in the working directory and sees the
 // folders of the step, and the CLI that Dagu found runs, not one of the
 // project. It reaches its model through the relay, whose key stays on the
 // host, the tools of the bridge, and the MCP gateway. A reply that does not
@@ -131,6 +132,11 @@ func TestSandboxAgentRun(t *testing.T) {
 	}
 	require.Equal(t, []string{modelKey}, slices.Compact(keys()))
 	require.Contains(t, plain.Stderr, "[Bash] make test\n")
+
+	harness := steps["harness"]
+	require.Equal(t, "succeeded", harness.Status, harness.Error)
+	require.Contains(t, harness.Stdout, "the model answered;")
+	require.NotContains(t, harness.Stdout, "sees the system settings;")
 
 	read := steps["read"]
 	require.Equal(t, "succeeded", read.Status, read.Error)

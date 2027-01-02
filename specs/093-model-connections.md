@@ -446,6 +446,7 @@ These CLIs can use a model connection:
 | `gemini` | `gemini-generate-content` | `low` to `high` |
 | `goose` | `anthropic-messages`, `openai-responses`, `openai-chat` | None |
 | `kilo` | `anthropic-messages`, `openai-responses`, `gemini-generate-content`, `openai-chat` | `low` to `max`, but only to `high` with `gemini-generate-content` |
+| `kimi` | `anthropic-messages`, `openai-responses`, `openai-chat`, `gemini-generate-content` | `low` to `max`, but only to `high` with `gemini-generate-content` |
 | `opencode` | `anthropic-messages`, `openai-chat` | `low` to `max` |
 | `pi` | `anthropic-messages`, `openai-responses`, `openai-chat` | `low` to `max` |
 | `qwen` | `openai-chat`, `anthropic-messages` | None |
@@ -479,6 +480,7 @@ Some CLIs also skip files of the project:
 | `copilot` | Hooks, MCP servers and extensions |
 | `droid` | Settings, hooks, MCP servers, skills, agents, and instruction files such as `AGENTS.md` |
 | `kilo` | Settings, except those in older `kilo` project folders |
+| `kimi` | Settings and MCP servers |
 | `opencode` | Settings and skills |
 | `pi` | Settings, extensions, skills, and instruction files such as `AGENTS.md` |
 | `qwen` | Settings, hooks, MCP servers, skills and instruction files |
@@ -492,12 +494,12 @@ A `harness.run` step that relies on such a file behaves differently after you ad
   changes the provider, URL, sign-in or server of the CLI. Examples are `cloud` for `codex`, and `server` or
   `managed: true` for `opencode`. Validation fails with `option_conflict`.
 - **Short options.** Dagu cannot tell what a short option in `args` means, so it refuses each one, such as `-c`,
-  with the same error. Write the long form. `copilot` and `gemini` accept short options.
+  with the same error. Write the long form. `copilot`, `gemini` and `kimi` accept short options.
 - **Containers.** A step with a connection cannot run in a container, set on the step or on the DAG. Validation
   fails with `option_conflict`. A sandbox works ([Spec 117](117-sandbox.md)).
 - **System-wide configuration.** An administrator can set up `codex`, `copilot`, `droid`, `gemini`, `goose`,
-  `kilo` and `opencode` for every user of a host. Such a configuration can override the connection, so each
-  attempt fails while it exists ([Spec 091](091-agent-node.md#conditions-on-the-host)). Dagu does not look for
+  `kilo`, `kimi` and `opencode` for every user of a host. Such a configuration can override the connection, so
+  each attempt fails while it exists ([Spec 091](091-agent-node.md#conditions-on-the-host)). Dagu does not look for
   such a configuration of any other CLI, so there it can still override the connection. An attempt of
   `harness.run` on the own sign-in is not affected.
 
@@ -506,6 +508,10 @@ A `harness.run` step that relies on such a file behaves differently after you ad
 - `aider` on Windows can open the browser when an error message holds a URL.
 - `kilo` asks the model for up to 32000 output tokens. A model with a lower limit can refuse the request.
 - `kilo` in a `harness.run` step still loads the folders `.kilo` and `.kilocode` in the home of the user.
+- `kimi` in a `harness.run` step still loads the instructions, skills and agents of the folder `.agents` in the
+  home of the user. With `--skills-dir` in `args`, it loads the skills of that folder instead.
+- `kimi` takes every model for one with a context of 262144 tokens. With a smaller one, it shortens its history
+  only when the model refuses a request as too long.
 - `opencode` always runs as a CLI, never in the managed server, and has no web search.
 
 [Spec 091](091-agent-node.md#differences-between-driven-providers) lists more differences between the CLIs.

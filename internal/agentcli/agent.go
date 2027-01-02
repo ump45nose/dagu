@@ -22,9 +22,9 @@ import (
 type Agent interface {
 	// Command returns the command of the CLI for one attempt.
 	Command(in Input) (Command, error)
-	// Parse reads stdout, all that the CLI of the attempt of in wrote there
-	// before it exited with exitCode.
-	Parse(in Input, stdout io.Reader, exitCode int) (Transcript, error)
+	// Parse reads stdout, all that the CLI wrote there before it exited with
+	// exitCode.
+	Parse(stdout io.Reader, exitCode int) (Transcript, error)
 }
 
 // Driver runs the CLI as the agent of an agent.run step (Spec 091): it
@@ -120,8 +120,49 @@ func streamCalls(t Transcript, _ []Call) []string {
 	return t.Calls
 }
 
+// mergeCalls returns the tool_calls of a CLI whose stream lists each call
+// under the name that the model gets. A call of a tool of a loopback MCP server
+// takes the name of the call that the server admitted: the first one of calls
+// not yet taken that names, the names that the CLI can give its tool, holds. A
+// call of a tool of builtin takes its name of Spec 090, any other call keeps
+// its name in the stream, and a call that a server admitted and the stream does
+// not list comes last.
+func mergeCalls(t Transcript, calls []Call, names func(Call) []string, builtin *ToolControl) []string {
+	taken := make([]bool, len(calls))
+	nameOf := func(listed string) string {
+		for i, call := range calls {
+			if !taken[i] && slices.Contains(names(call), listed) {
+				taken[i] = true
+				return call.Tool
+			}
+		}
+		for name, tools := range builtin.Builtin {
+			if slices.Contains(tools, listed) {
+				return name
+			}
+		}
+		return listed
+	}
+	merged := make([]string, 0, len(t.Calls)+len(calls))
+	for _, listed := range t.Calls {
+		merged = append(merged, nameOf(listed))
+	}
+	for i, call := range calls {
+		if !taken[i] {
+			merged = append(merged, call.Tool)
+		}
+	}
+	return merged
+}
+
+// everyRequest is the IsTurn of a CLI that marks no request: each model request
+// counts as a turn, a compaction of the history included.
+func everyRequest(http.Header, []byte) bool {
+	return true
+}
+
 // Parse implements Agent.
-func (d *Driver) Parse(_ Input, stdout io.Reader, exitCode int) (Transcript, error) {
+func (d *Driver) Parse(stdout io.Reader, exitCode int) (Transcript, error) {
 	return d.Read(stdout, exitCode)
 }
 
@@ -202,8 +243,6 @@ func (RelayTurns) turns() {}
 // "Text and ACP agents").
 type TextAgent struct {
 	Invocation Invocation
-	// Live is that of the CLI, or nil. Only one that is Required is used.
-	Live *Live
 }
 
 // maxTextResult is the most bytes of stdout that a text agent reads.
@@ -215,52 +254,27 @@ const maxTextResult = maxStreamLine
 func (t TextAgent) Command(in Input) (Command, error) {
 	attempt := Attempt{Options: in.Attempt.Options, Args: slices.Concat(in.Args, in.Attempt.Args)}
 	args, stdin, err := t.Invocation.Args(attempt, in.Prompt, in.Stdin)
-	if t.writesEvents(in) {
-		args = slices.Concat(t.Live.Args, args)
-	}
 	return Command{Args: args, Stdin: stdin}, err
 }
 
-// writesEvents reports whether the CLI of the attempt of in writes its events
-// to stdout in place of the text of its reply.
-func (t TextAgent) writesEvents(in Input) bool {
-	return t.Live.Applies(map[string]any{ir.HarnessArgsKey: in.Args}) && t.Live.Required
-}
-
-// Parse implements Agent. The text is the whole stdout, or the reply that its
-// events hold, without one line end at its end. Exit code 0 is a success that
-// the relay confirms, and any other is an error with the reason exit.
-func (t TextAgent) Parse(in Input, stdout io.Reader, exitCode int) (Transcript, error) {
-	var result textResult
-	var err error
-	if t.writesEvents(in) {
-		err = t.Live.Text(stdout, &result)
-	} else {
-		_, err = io.Copy(&result, stdout)
-	}
+// Parse implements Agent. The text is the whole stdout without one line end
+// at its end. Exit code 0 is a success that the relay confirms, and any
+// other is an error with the reason exit.
+func (TextAgent) Parse(stdout io.Reader, exitCode int) (Transcript, error) {
+	text, err := io.ReadAll(io.LimitReader(stdout, maxTextResult+1))
 	if err != nil {
 		return Transcript{}, err
 	}
-	text := bytes.TrimSuffix(result.text, []byte("\n"))
+	if len(text) > maxTextResult {
+		return Transcript{}, fmt.Errorf("the CLI wrote more than %d bytes to stdout", maxTextResult)
+	}
+	text = bytes.TrimSuffix(text, []byte("\n"))
 	text = bytes.TrimSuffix(text, []byte("\r"))
 	outcome := Outcome{Kind: ir.AgentKindOK}
 	if exitCode != 0 {
 		outcome = Outcome{Kind: ir.AgentKindError, Reason: reasonExit, Detail: fmt.Sprintf("the CLI exited with code %d", exitCode)}
 	}
 	return Transcript{Text: string(text), Outcome: outcome, RelayConfirms: true}, nil
-}
-
-// textResult collects the text of a text agent, and fails above maxTextResult.
-type textResult struct {
-	text []byte
-}
-
-func (r *textResult) Write(p []byte) (int, error) {
-	if len(r.text)+len(p) > maxTextResult {
-		return 0, fmt.Errorf("the CLI wrote more than %d bytes to stdout", maxTextResult)
-	}
-	r.text = append(r.text, p...)
-	return len(p), nil
 }
 
 // reasonExit is the reason of an attempt of a text agent whose CLI exited
@@ -305,10 +319,15 @@ type Input struct {
 	Model string
 	// Effort is empty when the step has no key effort.
 	Effort string
+	// Route is the route of the attempt on its model connection, or the zero
+	// Route without one.
+	Route Route
 	// System is the text of the key system with the list of the skills that
 	// the tool bridge serves, or "" when the step has neither. Only a CLI
 	// with System reads it.
 	System string
+	// SkillList is that list, the end of System, or "" for none.
+	SkillList string
 	// Tools holds the tool keys of the step, or is nil when it has none.
 	Tools *ir.AgentCLIConfig
 	// Servers are the loopback MCP servers of the attempt, the bridge before

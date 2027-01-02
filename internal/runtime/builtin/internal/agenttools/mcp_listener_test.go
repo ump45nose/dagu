@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dagucloud/dagu/v3/internal/agentcli"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,7 +23,7 @@ import (
 // startTestListener serves the tools of f's session until the test ends.
 func startTestListener(t *testing.T, f *mcpFixture) *MCPListener {
 	t.Helper()
-	listener, err := StartMCPListener(context.Background(), f.session, 0, nil, []string{addedInput})
+	listener, err := StartMCPListener(context.Background(), f.session, 0, nil, ToolForm{AddedInputs: []string{addedInput}})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 	return listener
@@ -53,6 +54,36 @@ func TestMCPListenerDropsCLIInputs(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, result.IsError)
 	assert.Equal(t, []string{`search {"q":"notes"}`}, f.gateway.sent())
+}
+
+// A CLI that does not accept every name gets a tool under another one. The
+// policy and the log of the gateway, and the recorded call, name the tool as
+// the step does, which is no name that the CLI can call.
+func TestMCPListenerOffersNames(t *testing.T) {
+	t.Parallel()
+	f := newMCPFixture(t, unattended("search"))
+	calls := &CallLog{}
+	listener, err := StartMCPListener(context.Background(), f.session, 0, calls, ToolForm{Prefix: "mcp/", OfferedName: strings.ToUpper})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	assert.Equal(t, []string{"DOCS__SEARCH"}, listener.ToolNames())
+	for _, reported := range []string{"DOCS__SEARCH", "mcp/DOCS__SEARCH"} {
+		own, ok := listener.OwnToolName(reported)
+		assert.True(t, ok, reported)
+		assert.Equal(t, "docs__search", own, reported)
+	}
+
+	ctx, session := connectListener(t, listener)
+	result, err := session.CallTool(ctx, &mcpsdk.CallToolParams{Name: "DOCS__SEARCH", Arguments: map[string]any{"q": "notes"}})
+	require.NoError(t, err)
+	assert.False(t, result.IsError)
+	assert.Equal(t, []string{`search {"q":"notes"}`}, f.gateway.sent())
+	assert.Contains(t, f.log.String(), "mcp call docs search: ok in ")
+	assert.Equal(t, []agentcli.Call{{Server: agentcli.GatewayServer, Tool: "docs__search"}}, calls.Calls())
+
+	own, ok := listener.OwnToolName("mcp/docs__search")
+	assert.False(t, ok)
+	assert.Equal(t, "mcp/docs__search", own)
 }
 
 // The listener gives the CLI only the tools of the gateway: it lists the

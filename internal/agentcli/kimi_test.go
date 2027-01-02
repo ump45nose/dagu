@@ -4,13 +4,15 @@
 package agentcli
 
 import (
-	"bytes"
-	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/dagucloud/dagu/v3/internal/connection"
+	"github.com/dagucloud/dagu/v3/internal/ir"
 )
 
 func TestKimiHarnessRun(t *testing.T) {
@@ -19,128 +21,198 @@ func TestKimiHarnessRun(t *testing.T) {
 		"kimi", []string{"-p", "--stdin", "--model", "k2"}, "hello\n\ncontext")
 }
 
-// The stream of Kimi Code 2.11.0 for a run with one call.
-const (
-	kimiStart = `{"role":"meta","type":"system.version","version":"2.11.0"}` + "\n"
-	kimiCall  = `{"role":"assistant","content":"Let me look first.","tool_calls":[{"type":"function","id":"call_1","function":{"name":"Bash","arguments":"{\"command\":\"echo hi\",\"description\":\"run it\"}"}}]}` + "\n" +
-		`{"role":"tool","tool_call_id":"call_1","content":"hi\n"}` + "\n"
-	kimiReply = `{"role":"assistant","content":"Done:\n\n  - \"OK\"  \n\tnext"}` + "\n"
-	kimiEnd   = `{"role":"meta","type":"session.resume_hint","session_id":"s","command":"kimi -r s","content":"To resume this session: kimi -r s"}` + "\n"
-)
-
-// agent.run asks for the events too, and reads the reply from them. A step that
-// chooses the format gets what the CLI then writes.
-func TestKimiAgent(t *testing.T) {
+// harness.run refuses the options of kimi that set the tools of a step with MCP
+// servers, or that the CLI refuses with a prompt.
+func TestKimiRefusedOptions(t *testing.T) {
 	t.Parallel()
-	agent := Resolve("kimi", nil).Agent()
-	require.NotNil(t, agent)
-	const prompt = "--help\n@notes.md"
-	const stream = kimiStart + kimiCall + kimiReply + kimiEnd
+	cli, ok := Lookup("kimi")
+	require.True(t, ok)
+	refused := cli.MCP.Harness.Refused
+	for _, option := range []string{"--yolo", "--yes", "--auto-approve", "--auto", "--plan", "--agent", "--agent-file"} {
+		assert.Equal(t, []string{option}, refused.Args([]string{option}), option)
+	}
+	assert.Empty(t, refused.Args([]string{"--skills-dir", "--add-dir", "--output-format"}))
+}
+
+// The provider dagu of config.toml speaks the protocol that the connection
+// serves for kimi, at the relay, and names the variable of the relay secret. An
+// attempt without effort sets none.
+func TestKimiConfig(t *testing.T) {
+	t.Parallel()
+	for protocol, provider := range map[connection.Protocol]string{
+		connection.ProtocolAnthropicMessages:     "anthropic",
+		connection.ProtocolOpenAIResponses:       "openai_responses",
+		connection.ProtocolOpenAIChat:            "openai",
+		connection.ProtocolGeminiGenerateContent: "google-genai",
+	} {
+		route := Route{Protocol: protocol, BaseURL: "http://127.0.0.1:4242", Model: `a"b`}
+		want := `default_model = "dagu"
+telemetry = false
+cloud_instructions = false
+loop_control.max_attempts_per_step = 1
+providers.dagu.type = "` + provider + `"
+providers.dagu.base_url = "http://127.0.0.1:4242"
+providers.dagu.api_key_env = "MODEL_RELAY_API_KEY"
+models.dagu.provider = "dagu"
+models.dagu.model = "a\"b"
+models.dagu.max_context_size = 262144
+models.dagu.capabilities = ["image_in", "thinking"]
+`
+		assert.Equal(t, want, string(kimiConfig(route)["config.toml"]))
+		route.Effort = "max"
+		assert.Equal(t, want+"thinking.effort = \"max\"\n", string(kimiConfig(route)["config.toml"]))
+	}
+}
+
+// The environment of the deployment can name another home, model, key or header
+// of the CLI, in any letter case. The step drops them, and the config directory
+// of the attempt is the home of the CLI.
+func TestKimiEnvironment(t *testing.T) {
+	t.Parallel()
+	env := kimiEnvironment([]string{
+		"PATH=/usr/bin",
+		"KIMI_CODE_HOME=/home/user/.kimi-code",
+		"kimi_model_name=other",
+		"Anthropic_Api_Key=stale",
+		"OPENAI_ORG_ID=org",
+		"GOOGLE_GENAI_USE_VERTEXAI=true",
+		"GEMINI_API_KEY=stale",
+		"VERTEXAI_LOCATION=eu",
+		"Model_Relay_Api_Key=stale",
+		"KIMI_SHELL_PATH=C:\\bash.exe",
+		"HTTPS_PROXY=http://egress-proxy:3128",
+	}, Route{BaseURL: "http://127.0.0.1:4242"}, "the-secret", "/tmp/config")
+	assert.Equal(t, []string{
+		"PATH=/usr/bin",
+		"KIMI_SHELL_PATH=C:\\bash.exe",
+		"HTTPS_PROXY=http://egress-proxy:3128",
+		"NO_PROXY=127.0.0.1,localhost",
+		"no_proxy=127.0.0.1,localhost",
+		"KIMI_CODE_HOME=/tmp/config",
+		"MODEL_RELAY_API_KEY=the-secret",
+	}, env)
+}
+
+// An attempt of agent.run has a home of its own. Its settings turn on the
+// built-in tools of the step and the tools of the loopback MCP servers. With
+// permission rules, the CLI runs each command that no rule denies.
+func TestKimiCommand(t *testing.T) {
+	t.Parallel()
+	files := memFiles{}
+	command, err := kimiCommand(Input{
+		ConfigDir: "/config", Files: files, Prompt: "Review.", System: "Answer in ${LANG}.",
+		Route: Route{Protocol: connection.ProtocolAnthropicMessages, Model: "m"},
+		Tools: &ir.AgentCLIConfig{Builtin: &ir.BuiltinTools{
+			Search: true, Shell: &ir.BuiltinShell{Allow: []string{"git *", "ls [a]"}, Deny: []string{"git push *"}},
+		}},
+		Servers: []Server{{Name: BridgeServer, URL: "http://127.0.0.1:1/mcp", Secret: "s1"}},
+	})
+	require.NoError(t, err)
+	home := "/config/agent"
+	assert.Equal(t, []string{
+		"-p", "--stdin", "--output-format", "stream-json", "--skills-dir", home + "/skills", "--agent-file", home + "/dagu.md",
+	}, slashed(command.Args))
+	assert.Equal(t, []string{"KIMI_CODE_HOME=" + home, "HOME=/config", "USERPROFILE=/config", "KIMI_CODE_REPEAT_BREAKER=0"}, slashed(command.Env))
+	assert.Equal(t, "Review.", string(command.Stdin))
+
+	assert.Contains(t, string(files["agent/dagu.md"]), "${base_prompt}\n\n"+kimiSystemStart+"\nAnswer in $${role_additional}{LANG}.\n")
+	assert.NotContains(t, string(files["agent/mcp.json"]), "s1")
+	config := string(files["agent/config.toml"])
+	for _, want := range []string{
+		`models.dagu.model = "m"`,
+		`tools.enabled = ["mcp__dagu__*", "mcp__dagu_gateway__*", "Grep", "Glob", "Bash"]`,
+		`permission.rules = [{ decision = "deny", pattern = "Bash(!@(git`,
+	} {
+		assert.Contains(t, config, want)
+	}
+}
+
+// The rules deny each command that no pattern of allow matches as it is written,
+// and each that a pattern of deny matches. Checked with Kimi Code 2.11.0: with
+// these patterns, it refuses ./git status, and my tool --version without the
+// quotes, and every command with a second one in the text of a "*".
+func TestKimiShellDenied(t *testing.T) {
+	t.Parallel()
+	const (
+		text  = "*([\t -#%'*-:=?-_a-{}~\u0080-\uffff])"
+		any   = "*([\u0001-\uffff])"
+		notIn = `(?=\u002e\u002f)(?!`
+		end   = "(?![\u0001-\uffff]))" + any
+	)
 	for name, tc := range map[string]struct {
-		args, want []string
-		text       string
+		shell ir.BuiltinShell
+		want  []string
 	}{
-		"Reply": {nil, []string{"--output-format", "stream-json", "-p", "--stdin"}, "Done:\n\n  - \"OK\"  \n\tnext"},
-		// Its short options do not choose the format.
-		"ShortOption": {[]string{"-m", "k2"}, []string{"--output-format", "stream-json", "-p", "--stdin", "-m", "k2"}, "Done:\n\n  - \"OK\"  \n\tnext"},
-		"OwnFormat":   {[]string{"--output-format=stream-json"}, []string{"-p", "--stdin", "--output-format=stream-json"}, strings.TrimSuffix(stream, "\n")},
+		"Command":   {ir.BuiltinShell{Allow: []string{"git status"}}, []string{`!@(git\u0020status)`, notIn + `@(git\u0020status)` + end}},
+		"Arguments": {ir.BuiltinShell{Allow: []string{"ls *"}}, []string{`!@(ls\u0020` + text + `|ls)`, notIn + `@(ls\u0020` + text + `|ls)` + end}},
+		"Literal": {ir.BuiltinShell{Allow: []string{`"a b" \\é😀`}}, []string{
+			`!@(\u0022a\u0020b\u0022\u0020\u005c\u005c\u00e9\ud83d\ude00)`, notIn + `@(\u0022a\u0020b\u0022\u0020\u005c\u005c\u00e9\ud83d\ude00)` + end,
+		}},
+		"Deny": {ir.BuiltinShell{Allow: []string{"*", "make"}, Deny: []string{"rm *", "make x"}}, []string{
+			"!@(" + text + "|make)", notIn + "@(" + text + "|make)" + end, `@(rm\u0020` + any + `|rm|make\u0020x)`,
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			in := Input{Prompt: prompt, Args: tc.args}
-			cmd, err := agent.Command(in)
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, cmd.Args)
-			assert.Equal(t, prompt, string(cmd.Stdin))
-			transcript, err := agent.Parse(in, strings.NewReader(stream), 0)
-			require.NoError(t, err)
-			assert.Equal(t, tc.text, transcript.Text)
+			t.Parallel()
+			assert.Equal(t, tc.want, kimiShellDenied(&tc.shell))
 		})
 	}
 }
 
-// The text of a CLI with events is limited while it is collected.
-func TestTextAgentLimit(t *testing.T) {
-	t.Parallel()
-	chunk, written := make([]byte, 1<<20), 0
-	agent := TextAgent{Live: &Live{Required: true, Text: func(_ io.Reader, w io.Writer) error {
-		for range maxTextResult/len(chunk) + 1 {
-			n, err := w.Write(chunk)
-			if err != nil {
-				return err
-			}
-			written += n
-		}
-		return nil
-	}}}
-	_, err := agent.Parse(Input{}, strings.NewReader(""), 0)
-	assert.ErrorContains(t, err, "the CLI wrote more than 67108864 bytes to stdout")
-	assert.Equal(t, maxTextResult, written)
-}
-
-// kimiGoalCall is a message that completes a goal, with the field content, and
-// the lines after it.
-func kimiGoalCall(content string) string {
-	return `{"role":"assistant",` + content + `"tool_calls":[{"type":"function","id":"call_2","function":{"name":"UpdateGoal","arguments":"{\"status\":\"complete\"}"}}]}` + "\n" +
-		`{"role":"tool","tool_call_id":"call_2","content":"Goal completed successfully."}` + "\n" +
-		`{"type":"goal.summary","status":"complete"}` + "\n"
-}
-
-func TestKimiText(t *testing.T) {
-	t.Parallel()
-	const reply = "Done:\n\n  - \"OK\"  \n\tnext\n"
-	for name, tc := range map[string]struct{ stdout, want string }{
-		"Reply": {kimiStart + kimiCall + kimiReply + kimiEnd, reply},
-		// A task in the background ends after the first reply.
-		"LastReply": {kimiStart + kimiReply + `{"role":"assistant","content":"The build is done.\n"}` + "\n" + kimiEnd, "The build is done.\n"},
-		"Goal":      {kimiStart + kimiReply + `{"type":"goal.summary","content":"Goal complete"}` + "\n" + kimiEnd, reply},
-		// At its step limit, a goal can end with a call and no message after it.
-		"OnlyCall":     {kimiStart + kimiCall + kimiGoalCall("") + kimiEnd, ""},
-		"TextWithCall": {kimiStart + kimiCall + kimiGoalCall(`"content":"Done.",`) + kimiEnd, "Done.\n"},
-		"Failed":       {kimiStart, ""},
-		"Killed":       {kimiStart + kimiReply + `{"role":"assistant","con`, "{\"role\":\"assistant\",\"con\n" + reply},
-		// The CLI tells this on stdout alone.
-		"Error": {`{"type":"error","code":"session.held","message":"held"}` + "\n", `{"type":"error","code":"session.held","message":"held"}` + "\n"},
-	} {
-		var out bytes.Buffer
-		require.NoError(t, kimiText(strings.NewReader(tc.stdout), &out), name)
-		assert.Equal(t, tc.want, out.String(), name)
+// slashed returns values with slash paths.
+func slashed(values []string) []string {
+	out := make([]string, len(values))
+	for i, value := range values {
+		out[i] = strings.ReplaceAll(value, `\`, "/")
 	}
-
-	// A lost line can be the reply, so no message before it is.
-	lost := strings.Repeat("a", maxStreamLine+1) + "\n"
-	assert.ErrorContains(t, kimiText(strings.NewReader(kimiStart+kimiCall+lost+kimiEnd), io.Discard), "over the limit of 64 MiB")
-	var out bytes.Buffer
-	require.NoError(t, kimiText(strings.NewReader(kimiStart+kimiCall+lost+kimiReply+kimiEnd), &out))
-	assert.Equal(t, reply, out.String())
+	return out
 }
 
-func TestKimiActivities(t *testing.T) {
+// A later turn of a conversation continues the session, whose log has the
+// definition of the agent and gets the system text of the turn. A prompt that the
+// CLI would read as its command /goal does not start with it, whatever white space
+// of JavaScript is there.
+func TestKimiCommandPrompt(t *testing.T) {
 	t.Parallel()
-	read := kimiActivities()
-	for _, tc := range []struct {
-		name, lines string
-		want        []Activity
+	for name, tc := range map[string]struct {
+		prompt, system string
+		turn           *Turn
+		want           string
 	}{
-		{"Start", kimiStart, nil},
-		{"Call", kimiCall, []Activity{
-			{Kind: ActivityMessage, Text: "Let me look first."},
-			{Kind: ActivityCall, Tool: "Bash", Text: "echo hi"},
-		}},
-		{"OtherCalls", `{"role":"assistant","tool_calls":[{"function":{"name":"Read","arguments":"{\"path\":\"a.go\"}"}},{"function":{"name":"mcp__github__get_issue","arguments":"{\"n\":1}"}}]}`, []Activity{
-			{Kind: ActivityCall, Tool: "Read", Text: "a.go"},
-			{Kind: ActivityCall, Tool: "github/get_issue", Text: `{"n":1}`},
-		}},
-		{"Retry", `{"role":"meta","type":"turn.step.retrying","failed_attempt":1,"next_attempt":2,"max_attempts":10,"delay_ms":512.3,"error_name":"APIStatusError","error_message":"overloaded","status_code":503}`,
-			[]Activity{{Kind: ActivityNotice, Text: "Model request failed (503 overloaded): retry 1 of 9 in 500ms"}}},
-		{"Plain", "Loading", nil},
-		{"Reply", kimiReply, []Activity{{Kind: ActivityMessage, Text: "Done:\n\n  - \"OK\"  \n\tnext"}}},
-		{"End", kimiEnd, []Activity{{Kind: ActivityReply, Text: "Done:\n\n  - \"OK\"  \n\tnext"}}},
-		{"EndWithCall", kimiGoalCall("") + kimiEnd, []Activity{{Kind: ActivityCall, Tool: "UpdateGoal", Text: `{"status":"complete"}`}, {Kind: ActivityReply}}},
+		"Goal":        {prompt: " /goal fix it", want: "Task:\n /goal fix it"},
+		"GoalAlone":   {prompt: "/goal", want: "Task:\n/goal"},
+		"OtherSpace":  {prompt: "\ufeff\u2028/goal\u00a0fix it", want: "Task:\n\ufeff\u2028/goal\u00a0fix it"},
+		"OtherWord":   {prompt: "/goals of it", want: "/goals of it"},
+		"LaterTurn":   {prompt: "/goal go on", system: "Be brief.", turn: &Turn{ID: "session_x", Resume: true}, want: "Task:\n/goal go on"},
+		"FirstSystem": {prompt: "Go on.", system: "Be brief.", turn: &Turn{}, want: "Go on."},
 	} {
-		var got []Activity
-		for line := range strings.Lines(tc.lines) {
-			got = append(got, read([]byte(strings.TrimSuffix(line, "\n")))...)
+		files := memFiles{}
+		command, err := kimiCommand(Input{ConfigDir: "/config", Files: files, Prompt: tc.prompt, System: tc.system, Turn: tc.turn})
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, string(command.Stdin), name)
+		if tc.turn != nil && tc.turn.Resume {
+			assert.Equal(t, []string{"--session", tc.turn.ID}, command.Args[len(command.Args)-2:], name)
+			assert.NotContains(t, files, "agent/dagu.md", name)
+		} else {
+			assert.Contains(t, command.Args, "--agent-file", name)
 		}
-		assert.Equal(t, tc.want, got, tc.name)
 	}
+}
+
+// The mcp.json of an attempt offers the tools of each server from the first
+// request on, names the variable that holds its secret, and lets a call last as
+// long as the step.
+func TestKimiDeliver(t *testing.T) {
+	t.Parallel()
+	files := memFiles{}
+	delivery, err := kimiDeliver([]Server{
+		{Name: BridgeServer, URL: "http://127.0.0.1:1/mcp", Secret: "s1", CallTimeout: 90*time.Second + 1},
+		{Name: GatewayServer, URL: "http://127.0.0.1:2/mcp", Secret: "s2"},
+	}, files)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"KIMI_MCP_STARTUP_WAIT_MS=30000", "TOOL_BRIDGE_AUTH=s1", "MCP_GATEWAY_AUTH=s2"}, delivery.Env)
+	assert.JSONEq(t, `{"mcpServers":{
+		"dagu":{"transport":"http","url":"http://127.0.0.1:1/mcp","bearerTokenEnvVar":"TOOL_BRIDGE_AUTH","deferred":false,"toolTimeoutMs":90001},
+		"dagu_gateway":{"transport":"http","url":"http://127.0.0.1:2/mcp","bearerTokenEnvVar":"MCP_GATEWAY_AUTH","deferred":false,"toolTimeoutMs":2147483647}
+	}}`, string(files["mcp.json"]))
 }

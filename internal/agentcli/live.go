@@ -28,8 +28,8 @@ type Live struct {
 	// is, so the output of a CLI that ignores Args does not change.
 	Text func(stdout io.Reader, w io.Writer) error
 	// Required tells that the CLI without Args writes more than its reply to
-	// stdout. An attempt then gets Args also where Dagu shows no progress: in
-	// a container and in agent.run.
+	// stdout. An attempt then gets Args also in a container, where Dagu shows
+	// no progress.
 	Required bool
 }
 

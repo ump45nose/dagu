@@ -33,7 +33,8 @@ func TestSystemDir(t *testing.T) {
 	t.Parallel()
 	want := map[string]string{
 		"claude": "/etc/claude-code", "codex": "/etc/codex", "copilot": "/etc/github-copilot", "droid": "/etc/factory",
-		"gemini": "/etc/gemini-cli", "goose": "/etc/goose", "kilo": "/etc/kilo", "opencode": "/etc/opencode",
+		"gemini": "/etc/gemini-cli", "goose": "/etc/goose", "kilo": "/etc/kilo", "kimi": "/etc/kimi/code",
+		"opencode": "/etc/opencode",
 	}
 	for _, cli := range All() {
 		if cli.Agent != nil {

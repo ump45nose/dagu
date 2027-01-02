@@ -31,6 +31,11 @@ steps:
     depends: install
     action: agent.run
     with: { provider: claude, prompt: Report. }
+  # A harness.run step on a model connection.
+  - id: harness
+    depends: install
+    action: harness.run
+    with: { provider: claude, connection: anthropic-main, model: claude-sonnet-4-6, prompt: Report. }
   # The project has a CLI of claude of its own in bin.
   - id: read
     depends: install
@@ -89,7 +94,7 @@ steps:
     action: agent.run
     with: { provider: pi, prompt: Report. }
   - id: settings
-    depends: [plain, read, bridge, gateway, typed]
+    depends: [plain, harness, read, bridge, gateway, typed]
     run: |
       cat /etc/claude-code/managed-settings.json
       echo "marker $DAGU_SPEC117_MARKER"

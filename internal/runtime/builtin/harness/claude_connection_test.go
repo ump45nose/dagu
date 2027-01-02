@@ -122,6 +122,7 @@ var testCLIs = map[string]testCLI{
 	"codex":  {protocol: connection.ProtocolOpenAIResponses, auth: connection.AuthBearer, configEnv: "CODEX_HOME"},
 	"gemini": {protocol: connection.ProtocolGeminiGenerateContent, auth: connection.AuthXGoogAPIKey, configEnv: "GEMINI_CLI_HOME"},
 	"goose":  {protocol: connection.ProtocolAnthropicMessages, auth: connection.AuthXAPIKey, configEnv: "GOOSE_PATH_ROOT"},
+	"kimi":   {protocol: connection.ProtocolOpenAIResponses, auth: connection.AuthBearer, configEnv: "KIMI_CODE_HOME"},
 	// opencode keeps its login below XDG_DATA_HOME, a folder of the
 	// attempt.
 	"opencode": {protocol: connection.ProtocolOpenAIChat, auth: connection.AuthBearer, configEnv: "XDG_DATA_HOME"},
@@ -165,7 +166,7 @@ func (l *lockedBuilder) String() string {
 }
 
 // modelConnections hands out the one model connection of a run, and the mcp
-// connection docs of the MCP gateway.
+// connections docs and ask of the MCP gateway.
 type modelConnections struct {
 	runtime.Connections
 	conn *connection.Connection
@@ -175,7 +176,7 @@ func (c modelConnections) Connection(_ context.Context, name string) (*connectio
 	switch name {
 	case c.conn.Name:
 		return c.conn, nil
-	case gatewayConnection:
+	case gatewayConnection, "ask":
 		return &connection.Connection{Namespace: "ops", Name: name, Provider: connection.ProviderMCP}, nil
 	}
 	return nil, connection.ErrNotFound

@@ -62,9 +62,9 @@ type BridgeOptions struct {
 	Step     string
 	// Calls records each call that the bridge admits, or is nil.
 	Calls *CallLog
-	// CLIInputs are the inputs that the CLI adds to each tool, which the
-	// bridge drops from each call.
-	CLIInputs []string
+	// Form is how the CLI takes a tool: the bridge offers each tool under its
+	// name of Form, and drops the inputs that the CLI adds from each call.
+	Form ToolForm
 }
 
 // Bridge serves the catalog of one attempt as an MCP server on the loopback
@@ -75,7 +75,7 @@ type Bridge struct {
 
 	executor *ToolExecutor
 	names    []string
-	known    map[string]struct{}
+	own      ownNames
 	masker   *masking.Masker
 	maxCalls int
 	// cliInputs are the inputs that a call drops.
@@ -132,11 +132,10 @@ func StartBridge(ctx context.Context, opts BridgeOptions) (*Bridge, error) {
 	b := &Bridge{
 		loopbackServer: srv,
 		executor:       executor,
-		names:          opts.Registry.names(),
-		known:          make(map[string]struct{}),
+		own:            ownNames{prefix: opts.Form.Prefix, tools: map[string]string{}},
 		masker:         masking.NewValueMasker(append(append([]string(nil), opts.Secrets...), srv.secret)),
 		maxCalls:       maxCalls,
-		cliInputs:      opts.CLIInputs,
+		cliInputs:      opts.Form.AddedInputs,
 		serving:        1,
 		log:            opts.Calls,
 	}
@@ -145,12 +144,14 @@ func StartBridge(ctx context.Context, opts BridgeOptions) (*Bridge, error) {
 	b.server = mcpsdk.NewServer(&mcpsdk.Implementation{Name: agentcli.BridgeServer, Version: "v1"}, nil)
 	b.server.AddReceivingMiddleware(b.routeCalls)
 	for _, tool := range opts.Registry.ToLLMTools() {
+		name := opts.Form.Offered(tool.Function.Name)
 		b.server.AddTool(&mcpsdk.Tool{
-			Name:        tool.Function.Name,
+			Name:        name,
 			Description: tool.Function.Description,
 			InputSchema: tool.Function.Parameters,
 		}, b.handleCall)
-		b.known[tool.Function.Name] = struct{}{}
+		b.names = append(b.names, name)
+		b.own.tools[name] = tool.Function.Name
 	}
 
 	b.ctx, b.cancel = context.WithCancel(ctx)
@@ -171,8 +172,14 @@ func StartBridge(ctx context.Context, opts BridgeOptions) (*Bridge, error) {
 	return b, nil
 }
 
-// ToolNames lists the tools of the bridge in the order of the catalog.
+// ToolNames lists the names under which the bridge offers its tools, in the
+// order of the catalog.
 func (b *Bridge) ToolNames() []string { return append([]string(nil), b.names...) }
+
+// OwnToolName returns the own name of the tool that the CLI reports as name,
+// with or without the prefix of its ToolForm, or name itself with false when
+// the bridge offers no such tool.
+func (b *Bridge) OwnToolName(name string) (string, bool) { return b.own.reported(name) }
 
 // SubRuns lists the child run of each call whose run exists, in the order of
 // the calls. Each names the run and its DAG, and holds no input value.
@@ -226,6 +233,7 @@ func (b *Bridge) routeCalls(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
 // failed child run and a failed read of a skill give a result with isError
 // true; the attempt goes on.
 func (b *Bridge) handleCall(ctx context.Context, req *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+	name, known := b.own.of(req.Params.Name)
 	b.mu.Lock()
 	if b.closed.Load() {
 		b.mu.Unlock()
@@ -234,7 +242,7 @@ func (b *Bridge) handleCall(ctx context.Context, req *mcpsdk.CallToolRequest) (*
 	b.calls.Add(1)
 	b.attempted++
 	place := b.attempted
-	b.log.add(agentcli.BridgeServer, req.Params.Name)
+	b.log.add(agentcli.BridgeServer, name)
 	for b.serving != place && !b.closed.Load() {
 		b.turn.Wait()
 	}
@@ -247,7 +255,6 @@ func (b *Bridge) handleCall(ctx context.Context, req *mcpsdk.CallToolRequest) (*
 		b.mu.Unlock()
 	}()
 
-	name := req.Params.Name
 	switch {
 	case b.closed.Load():
 		return b.errorResult("the tool bridge is closed"), nil
@@ -256,7 +263,7 @@ func (b *Bridge) handleCall(ctx context.Context, req *mcpsdk.CallToolRequest) (*
 	case place > b.maxCalls:
 		return b.errorResult(fmt.Sprintf("tool call refused: the attempt reached the limit of %d tool calls", b.maxCalls)), nil
 	}
-	if _, ok := b.known[name]; !ok {
+	if !known {
 		return b.errorResult(fmt.Sprintf("tool %q not found", name)), nil
 	}
 	arguments := withoutInputs(req.Params.Arguments, b.cliInputs)

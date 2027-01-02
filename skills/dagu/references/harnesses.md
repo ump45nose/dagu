@@ -84,7 +84,7 @@ The managed server is a shared service-identity boundary for trusted workflows. 
 
 ### Chat Steps
 
-`with.chat: true`, `with.ask_user: true`, and `with.conversation` work on `provider: claude` only in `harness.run` (`codex` holds a conversation only in `agent.run`). Dagu keeps the session with the root run and passes `--session-id` on the first turn and `--resume` on later ones. A chat, ask_user, or conversation step refuses `session`, `fallback`, a container, a session option such as `--resume`, `--continue`, `--session-id`, `--fork-session`, `--no-session-persistence`, or `--worktree`, a short option in `args`, an option value that starts with `-`, and `--input-format` other than `text`. See the chat steps section of `references/steptypes.md`.
+In `harness.run`, `with.chat: true`, `with.ask_user: true`, and `with.conversation` work on `provider: claude`, and on `provider: kimi` with a model connection (`codex` holds a conversation only in `agent.run`). Dagu keeps the session with the root run and passes `--session-id` on the first turn and `--resume` on later ones of `claude`, and `--session` on later ones of `kimi`. A chat, ask_user, or conversation step refuses `session`, `fallback`, a container, a session option such as `--resume`, `--continue`, `--session-id`, `--fork-session`, `--no-session-persistence`, or `--worktree`, a short option in `args`, an option value that starts with `-`, and `--input-format` other than `text`. See the chat steps section of `references/steptypes.md`.
 
 ## How `with` Works
 
@@ -307,7 +307,7 @@ Dagu can keep the key that the vendor of a CLI issues for use without a person, 
 
 ## MCP Servers
 
-`with.mcp_servers` gives a `claude` step, or a step of a local ACP agent (`protocol: acp`, stdio, advertising HTTP MCP support), the MCP servers of `mcp` connections, or of inline entries with `name` and `url`, through Dagu's MCP gateway, in a local run, and for `claude` also on a worker (a local ACP agent runs only locally). The visual editor does not edit it on `harness.run`; set it in YAML:
+`with.mcp_servers` gives a `claude` step, a `kimi` step on a model connection, or a step of a local ACP agent (`protocol: acp`, stdio, advertising HTTP MCP support), the MCP servers of `mcp` connections, or of inline entries with `name` and `url`, through Dagu's MCP gateway, in a local run, and for `claude` and `kimi` also on a worker (a local ACP agent runs only locally). The visual editor does not edit it on `harness.run`; set it in YAML:
 
 ```yaml
 steps:
@@ -324,10 +324,10 @@ steps:
           unattended: [search, read_page]
 ```
 
-- Declare it on the step, not in `harness:` defaults or in `fallback`. Every attempt, `fallback` entries included, must be `claude` or a local ACP agent (`protocol: acp`, stdio), outside a container.
+- Declare it on the step, not in `harness:` defaults or in `fallback`. Every attempt, `fallback` entries included, must be `claude`, `kimi` on a model connection, or a local ACP agent (`protocol: acp`, stdio), outside a container.
 - List in `unattended` each tool the agent should call; the gateway refuses any other tool.
 - An inline entry's `url` and headers cannot refer to a secret on `harness.run` or `agent.run`, since the CLI would hold it; `dagu validate` refuses it. Use an `mcp` connection for a server that needs a key. See `references/steptypes.md` for inline entries.
-- Do not also set the CLI's own MCP or permission flags, such as `mcp_config`, `strict_mcp_config`, `allowed_tools`, or `disallowed_tools`.
+- Do not also set the CLI's own MCP or permission flags, such as `mcp_config`, `strict_mcp_config`, `allowed_tools`, or `disallowed_tools` of `claude`, or `agent` of `kimi`.
 
 ## Agent Skills
 
@@ -684,7 +684,7 @@ steps:
     timeout_sec: 300
 ```
 
-`kimi` runs tools without asking, also on the host. Only `deny` rules in its `config.toml` stop a tool, and `--yolo`, `--auto`, and `--plan` are errors. Set `sandbox` on the step to isolate it. Its text format writes every message of the agent, with bullets and indentation, so Dagu passes `--output-format stream-json` and writes only the last message to stdout. A step that sets `--output-format` itself gets that output as it is. Without a sign-in or configured credentials, the step fails at once. Dagu passes the prompt with `--stdin`, which needs Kimi Code 2.11.0 or later.
+`kimi` runs tools without asking, also on the host. Only `deny` rules in its `config.toml` stop a tool, and `--yolo`, `--auto`, and `--plan` are errors. Set `sandbox` on the step to isolate it. Its text format writes every message of the agent, with bullets and indentation, so Dagu passes `--output-format stream-json` and writes only the last message to stdout. A step that sets `--output-format` itself gets that output as it is. Without a sign-in, configured credentials, or `connection`, the step fails at once. `mcp_servers`, `chat`, `ask_user`, and `conversation` need `connection`. Dagu passes the prompt with `--stdin`, which needs Kimi Code 2.11.0 or later.
 
 ## Notes
 
@@ -697,4 +697,4 @@ steps:
 7. **Exit codes** — `0` means success. Provider process or container failures keep the provider's exit code when available; setup and internal errors use `1`; timeouts use `124`. Explicit ACP Stop uses the signal exit code (normally `143`, or `137` when forced).
 8. **Failure output** — Recent stderr is included in the error message on failure. When failed stdout exists, Dagu also includes a recent stdout tail and writes that tail to stderr.
 9. **Fallback behavior** — If the primary harness config fails and the context is still active, fallback entries are tried in order. Failed-attempt stdout is not emitted to step stdout; its recent tail may be written to stderr and included in failure diagnostics. Stderr from failed attempts remains visible in logs.
-10. **Live progress** — While `claude` or `kimi` runs on the host or in a sandbox, the step's stderr shows its messages, tool calls, and repeated model requests as they happen, such as `[Bash] npm test`; stdout gets only the reply, when the agent ends. `claude` also shows failed calls and the work of subagents. `kimi` can report several calls together, once the first of them ends. For this Dagu passes `--output-format stream-json`, with `--verbose` for `claude`, and turns the events back into text. A step that sets `output-format` itself, as a key or in `args`, keeps it and has no such lines. `codex` writes its own progress to stderr. In `agent.run`, `claude` and `codex` both show these lines, and no argument turns them off. The web UI shows stderr of a step as long as its stdout is empty.
+10. **Live progress** — While `claude` or `kimi` runs on the host or in a sandbox, the step's stderr shows its messages, tool calls, and repeated model requests as they happen, such as `[Bash] npm test`; stdout gets only the reply, when the agent ends. `claude` also shows failed calls and the work of subagents. `kimi` can report several calls together, once the first of them ends. For this Dagu passes `--output-format stream-json`, with `--verbose` for `claude`, and turns the events back into text. A step that sets `output-format` itself, as a key or in `args`, keeps it and has no such lines. `codex` writes its own progress to stderr. In `agent.run`, `claude`, `codex`, and `kimi` show these lines, and no argument turns them off. The web UI shows stderr of a step as long as its stdout is empty.

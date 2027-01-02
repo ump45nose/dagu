@@ -10,8 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -190,47 +188,10 @@ func (s *piStream) outcome(exitCode int) Outcome {
 	}
 }
 
-// piTurnRequest is the IsTurn of pi, which marks no request: each model
-// request counts as a turn, a compaction of the history included.
-func piTurnRequest(http.Header, []byte) bool {
-	return true
-}
-
 // piToolCalls is the ToolCalls of pi, whose stream lists each call that it
-// starts, in order. A call of a tool of a loopback MCP server takes the name
-// of the call that the server admitted: the first one not yet taken that
-// pi names as the stream does. A call that reached no server keeps its
-// name in the stream, and a call that a server admitted and the stream does
-// not list comes last.
+// starts, in order.
 func piToolCalls(t Transcript, calls []Call) []string {
-	taken := make([]bool, len(calls))
-	merged := make([]string, 0, len(t.Calls)+len(calls))
-	for _, name := range t.Calls {
-		merged = append(merged, piCallName(name, calls, taken))
-	}
-	for i, call := range calls {
-		if !taken[i] {
-			merged = append(merged, call.Tool)
-		}
-	}
-	return merged
-}
-
-// piCallName returns the name in tool_calls of a call of the tool that pi
-// names name, and marks in taken the call of calls that it stands for.
-func piCallName(name string, calls []Call, taken []bool) string {
-	for i, call := range calls {
-		if !taken[i] && slices.Contains(piToolNames(call), name) {
-			taken[i] = true
-			return call.Tool
-		}
-	}
-	for builtin, tools := range piTools.Builtin {
-		if slices.Contains(tools, name) {
-			return builtin
-		}
-	}
-	return name
+	return mergeCalls(t, calls, piToolNames, &piTools)
 }
 
 // piMaxToolName is the longest name that pi gives a tool of an MCP server.

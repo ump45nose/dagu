@@ -42,7 +42,7 @@ func init() {
 			System: true,
 			Tools:  &piTools,
 			Skills: SkillTools{},
-			Turns:  RelayTurns{IsTurn: piTurnRequest},
+			Turns:  RelayTurns{IsTurn: everyRequest},
 			// pi runs on without a server that it cannot reach and with no
 			// event about it.
 			BridgeMissed:  bridgeUnreached,

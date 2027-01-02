@@ -430,8 +430,7 @@ func readAgentRun(ctx stepBuildContext, src agentRunSource, s *step) (*ir.AgentR
 
 // compileAgentRunToolKeys checks the keys dags, tools and skills of a step
 // of provider, and fills the compiled form. It reports the error of each
-// key, and of each tool of dags whose name the provider reserves or a tool
-// of the skills of the step takes.
+// key, and of each tool of dags whose name takenToolNames finds taken.
 func compileAgentRunToolKeys(ctx stepBuildContext, src agentRunSource, run *ir.AgentRun, provider agentcli.Provider) ir.ErrorList {
 	var errs ir.ErrorList
 	cli := &ir.AgentCLIConfig{}
@@ -442,15 +441,6 @@ func compileAgentRunToolKeys(ctx stepBuildContext, src agentRunSource, run *ir.A
 		}
 		if err != nil {
 			errs = append(errs, err)
-		}
-		// The tool ask_user has the name of its key.
-		if askUser, _ := src.raw[ir.HarnessAskUserKey].(bool); askUser {
-			for i, entry := range cli.Tools {
-				if name := entry.ToolName(); name == ir.HarnessAskUserKey {
-					errs = append(errs, ir.NewValidationError(src.field(fmt.Sprintf("dags[%d]", i)), nil,
-						fmt.Errorf("the tool name %q is reserved for the question of ask_user", name)))
-				}
-			}
 		}
 	}
 	if raw, present := src.raw["tools"]; present {
@@ -466,32 +456,58 @@ func compileAgentRunToolKeys(ctx stepBuildContext, src agentRunSource, run *ir.A
 	}
 	cli.Skills = skills
 	run.CLI = cli
-	return append(errs, reservedToolNames(src, cli, provider)...)
+	return append(errs, takenToolNames(src, cli, provider)...)
 }
 
-// reservedToolNames returns an error for each tool of dags in cli, the tool
-// keys of a step with src, whose name provider reserves for a tool of its
-// own or for a tool of the skills of the step.
-func reservedToolNames(src agentRunSource, cli *ir.AgentCLIConfig, provider agentcli.Provider) ir.ErrorList {
+// takenToolNames returns an error for each tool of dags in cli, the tool keys
+// of a step with src, whose name provider reserves for a tool of its own, or
+// that of a tool that Dagu adds to the step, or which its CLI would get under
+// the name of another tool.
+func takenToolNames(src agentRunSource, cli *ir.AgentCLIConfig, provider agentcli.Provider) ir.ErrorList {
 	driver := provider.Driver()
 	if driver == nil {
 		return nil
 	}
 	var reserved []string
-	if provider.CLI.MCP != nil {
-		reserved = provider.CLI.MCP.Reserved
+	offeredName := func(name string) string { return name }
+	if mcp := provider.CLI.MCP; mcp != nil {
+		reserved = mcp.Reserved
+		if mcp.OfferedName != nil {
+			offeredName = mcp.OfferedName
+		}
 	}
-	_, skillTools := driver.Skills.(agentcli.SkillTools)
+	// added maps each tool that Dagu adds to the step to its use.
+	added := make(map[string]string)
+	// The tool ask_user has the name of its key.
+	if askUser, _ := src.raw[ir.HarnessAskUserKey].(bool); askUser {
+		added[ir.HarnessAskUserKey] = "the question of ask_user"
+	}
+	if _, skillTools := driver.Skills.(agentcli.SkillTools); skillTools && len(cli.Skills) > 0 {
+		added[ir.LoadSkillToolName] = "a tool of the skills of the step"
+		added[ir.ReadSkillFileToolName] = added[ir.LoadSkillToolName]
+	}
 	var errs ir.ErrorList
+	// taken maps each name that the CLI gets to its tool.
+	taken := make(map[string]string, len(added)+len(cli.Tools))
+	for name := range added {
+		taken[offeredName(name)] = name
+	}
 	for i, entry := range cli.Tools {
 		field := src.field(fmt.Sprintf("dags[%d]", i))
-		switch name := entry.ToolName(); {
+		name := entry.ToolName()
+		offered := offeredName(name)
+		other, dup := taken[offered]
+		taken[offered] = name
+		switch {
 		case slices.Contains(reserved, name):
 			errs = append(errs, ir.NewValidationError(field, nil,
 				fmt.Errorf("the tool name %q is reserved for a tool of the provider %q", name, provider.Name)))
-		case len(cli.Skills) > 0 && skillTools && (name == ir.LoadSkillToolName || name == ir.ReadSkillFileToolName):
+		case added[name] != "":
 			errs = append(errs, ir.NewValidationError(field, nil,
-				fmt.Errorf("the tool name %q is reserved for a tool of the skills of the step", name)))
+				fmt.Errorf("the tool name %q is reserved for %s", name, added[name])))
+		case dup:
+			errs = append(errs, ir.NewValidationError(field, nil,
+				fmt.Errorf("the provider %q gets the tools %q and %q under one name, %q", provider.Name, other, name, offered)))
 		}
 	}
 	return errs
@@ -640,7 +656,7 @@ func readAgentRunFallback(ctx stepBuildContext, step agentRunSource, run *ir.Age
 		add(err)
 		add(inheritAgentRunModel(ctx, src, entry.Provider, &model))
 		entry.Connection, entry.Model, entry.Effort = model.connection, model.model, model.effort
-		errs = append(errs, reservedToolNames(step, run.CLI, provider)...)
+		errs = append(errs, takenToolNames(step, run.CLI, provider)...)
 		// A key of the entry replaces that of the step.
 		for _, need := range agentRunNeedTable {
 			own := slices.Contains(agentRunFallbackKeys, need.key)

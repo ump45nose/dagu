@@ -91,8 +91,8 @@ The step has `action: harness.run`. Its `with` takes these keys:
 | `acp_permission` | string | How Dagu answers when an ACP agent asks for permission. See [Permissions](#permissions). |
 | `session`, `session_config` | string, list | The session that an ACP agent continues, and its settings. See [Session continuation](#session-continuation). |
 | `managed` | boolean | Whether `opencode` runs on a server that Dagu manages. See [Managed OpenCode](#managed-opencode). |
-| `chat`, `ask_user` | boolean | Let a person talk with the agent, or answer its questions, as in [Spec 114](114-agent-conversations.md#chat-steps). Only `claude` takes them. |
-| `conversation` | string | The name of a conversation that several steps share, as in [Spec 114](114-agent-conversations.md#conversations-across-steps). Only `claude` takes it. |
+| `chat`, `ask_user` | boolean | Let a person talk with the agent, or answer its questions, as in [Spec 114](114-agent-conversations.md#chat-steps). `claude` takes them, and `kimi` on a model connection. |
+| `conversation` | string | The name of a conversation that several steps share, as in [Spec 114](114-agent-conversations.md#conversations-across-steps). `claude` takes it, and `kimi` on a model connection. |
 
 Any other key is an option for the agent CLI, in a [deprecated form](#options-as-keys-deprecated).
 
@@ -796,14 +796,15 @@ you trust.
 `mcp_servers` gives the agent the tools of MCP servers, through the MCP gateway.
 [Spec 095](095-mcp-servers.md#the-key-mcp_servers) defines the entries and the rules for tools that change something.
 
-It works with `claude` and with a local ACP agent. Any other provider, also in `fallback`, is a validation
-error. These rules apply to `claude`:
+It works with `claude`, with `kimi` on a [model connection](093-model-connections.md), and with a local ACP
+agent. Any other provider, also in `fallback`, is a validation error, and so is `kimi` without a connection.
+These rules apply to `claude` and `kimi`:
 
 - It sees no other MCP server, such as one of the user's own setup.
 - It can call each tool that the gateway offers without asking.
 - The step cannot pass options that set its MCP servers or its tool permissions, such as `--mcp-config` or
-  `--allowedTools`. Nor can it pass short options in `args`, since Dagu cannot tell what they mean. Both are
-  validation errors, also for a step with `ask_user`.
+  `--allowedTools` of `claude`, or `--agent` of `kimi`. Nor can it pass short options in `args`, since Dagu
+  cannot tell what they mean. Both are validation errors, also for a step with `ask_user`.
 
 **When the agent does not reach the gateway.** An agent that ends normally, but never connected to the
 gateway, worked without its tools. Such a step fails with `gateway_unavailable`.
@@ -964,7 +965,7 @@ off. With `claude`, so does a short option in `args`, such as `-c`, since Dagu c
 
 With `text`, `kimi` prints each message of the agent, with a bullet and indented lines, and not only the
 answer. So match its answer in a later step. For the same reason, Dagu takes the answer from the events of
-`kimi` in a container and in `agent.run` too, unless the step chooses an output format.
+`kimi` in a container too, unless the step chooses an output format.
 
 For another provider, and for an agent in a container, the stderr holds what the CLI writes there. An
 `agent.run` step has its own rules ([Spec 091](091-agent-node.md#live-progress)).

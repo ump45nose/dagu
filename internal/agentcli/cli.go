@@ -44,6 +44,10 @@ type CLI struct {
 	// Conversation keeps a conversation of the CLI across turns, or is nil
 	// when the CLI cannot hold one.
 	Conversation *Conversation
+	// HarnessConnection makes a harness.run attempt with MCP servers or a
+	// conversation need a model connection: only there the CLI has a home of its
+	// own, which holds no MCP server and no session of the user.
+	HarnessConnection bool
 	// Sandbox is how harness.run runs the CLI in a sandbox, or nil when the
 	// CLI needs nothing there that differs from the host.
 	Sandbox *Sandbox
@@ -92,7 +96,7 @@ func define(c CLI) {
 		!relayTurnsComplete(c)) {
 		panic(fmt.Sprintf("agentcli: the agent driver of CLI %q is incomplete", c.Name))
 	}
-	if v := c.Conversation; v != nil && ((v.NewID == nil) == (v.FindID == nil) || v.Place == nil || v.Files == nil ||
+	if v := c.Conversation; v != nil && ((v.NewID == nil) == (v.Find == nil) || v.Place == nil || v.Files == nil ||
 		len(v.Refused) == 0 || v.Args == nil && c.Agent == nil) {
 		panic(fmt.Sprintf("agentcli: the conversation adapter of CLI %q is incomplete", c.Name))
 	}
@@ -179,7 +183,7 @@ func (p Provider) Agent() Agent {
 	case p.CLI != nil && p.CLI.Agent != nil:
 		return p.CLI.Agent
 	case p.CLI != nil:
-		return TextAgent{Invocation: p.CLI.Harness, Live: p.CLI.Live}
+		return TextAgent{Invocation: p.CLI.Harness}
 	case p.Definition != nil && p.Definition.Protocol != ir.HarnessProtocolACP:
 		return TextAgent{Invocation: Custom(p.Definition)}
 	}

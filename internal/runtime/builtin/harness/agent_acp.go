@@ -64,7 +64,7 @@ func (a *agentHarness) runACPAgent(ctx context.Context, cfg providerConfig, text
 			return noFallbackError{a.endAttempt(stepLog, executor.NewAgentError(ir.AgentKindError, 1, reasonInterrupted, err))}
 		}
 	}
-	if failure := a.succeed(ctx, transcript, masker, nil); failure != nil {
+	if failure := a.succeed(ctx, transcript, masker, nil, nil); failure != nil {
 		return noFallbackError{a.endAttempt(stepLog, failure)}
 	}
 	return nil
@@ -78,7 +78,7 @@ func (a *agentHarness) acpText(ctx context.Context, cfg providerConfig, prompt s
 		return agentcli.Transcript{}, err
 	}
 	defer func() { _ = cleanupStdoutSpool(stdout) }()
-	transcript, err := agentcli.TextAgent{}.Parse(agentcli.Input{}, stdout, 0)
+	transcript, err := agentcli.TextAgent{}.Parse(stdout, 0)
 	if err != nil {
 		// The agent ended its turn.
 		return transcript, noFallbackError{executor.NewAgentError(ir.AgentKindError, 1, reasonStdout, err)}

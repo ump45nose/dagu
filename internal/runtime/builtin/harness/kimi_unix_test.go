@@ -69,9 +69,6 @@ func TestKimiReply(t *testing.T) {
 			return step
 		}},
 		"DAGContainer": {step: harnessStep, dag: ir.DAG{Container: &ir.Container{Exec: "ctr"}}},
-		"AgentRun": {step: func(args []string) ir.Step {
-			return agentRunStepOf("kimi", ir.AgentRun{Prompt: "Review.", Args: args})
-		}},
 	} {
 		t.Run(place, func(t *testing.T) {
 			run := func(args ...string) (string, error) {

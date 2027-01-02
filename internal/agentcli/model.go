@@ -206,6 +206,16 @@ func ModelConnections(step ir.Step, defs ir.HarnessDefinitions, dagLLM *ir.LLMCo
 	return uses
 }
 
+// HarnessConnectionError returns the connection_required error of a harness.run
+// attempt of p that has MCP servers or a conversation and no model connection,
+// or nil for a provider that takes them on its own sign-in too.
+func (p Provider) HarnessConnectionError() error {
+	if p.Definition != nil || p.CLI == nil || !p.CLI.HarnessConnection {
+		return nil
+	}
+	return fmt.Errorf("%w: harness.run takes mcp_servers, ask_user, chat and conversation with %s only on a model connection; set connection on the step", connection.ErrConnectionRequired, p.Name)
+}
+
 // AttemptError returns the error of the model or the effort of attempt, the
 // attempt of use, or nil (Spec 093 "Keys"). The load checks them, and
 // set-up checks them again before the CLI starts.

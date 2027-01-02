@@ -228,7 +228,7 @@ func startTestBridgeWith(t *testing.T, runs *childRuns, maxToolCalls int, skills
 	}, skills)
 	require.NoError(t, err)
 	bridge, err := StartBridge(ctx, BridgeOptions{Registry: registry, MaxToolCalls: maxToolCalls,
-		Secrets: []string{relaySecret}, DAGRunID: "run-1", Step: "ask", Calls: &CallLog{}, CLIInputs: []string{addedInput}})
+		Secrets: []string{relaySecret}, DAGRunID: "run-1", Step: "ask", Calls: &CallLog{}, Form: ToolForm{AddedInputs: []string{addedInput}}})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = bridge.Close() })
 	return bridge, locals
@@ -417,6 +417,27 @@ func TestBridgeDropsCLIInputs(t *testing.T) {
 	recorded := runs.recorded()
 	require.Len(t, recorded, 1)
 	assert.Equal(t, `{"ID":"c-42","QUERY":"refund"}`, recorded[0].params)
+}
+
+// A CLI that does not accept every name gets a tool under another one. The
+// child run and the recorded calls name the tool as the step does.
+func TestBridgeOffersNames(t *testing.T) {
+	t.Parallel()
+
+	runs, calls := &childRuns{}, &CallLog{}
+	plain := startTestBridge(t, runs)
+	bridge, err := StartBridge(plain.ctx, BridgeOptions{Registry: plain.executor.registry, Calls: calls, Form: ToolForm{OfferedName: strings.ToUpper}})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = bridge.Close() })
+	assert.Equal(t, []string{"LOOKUP", "BOOM", "QUIET"}, bridge.ToolNames())
+
+	ctx, session := connect(t, bridge)
+	text, isError := call(t, ctx, session, "LOOKUP", map[string]any{"QUERY": "refund"})
+	assert.False(t, isError, text)
+	recorded := runs.recorded()
+	require.Len(t, recorded, 1)
+	assert.Equal(t, "lookup", recorded[0].dag)
+	assert.Equal(t, []agentcli.Call{{Server: agentcli.BridgeServer, Tool: "lookup"}}, calls.Calls())
 }
 
 // The bridge serves the tools of skills after the DAG tools. A call reads the

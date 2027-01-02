@@ -793,12 +793,14 @@ conversation with an ACP agent, which would need a named sandbox that outlives i
 
 Dagu never uses the agent CLI of the host. It looks for the CLI in the sandbox, in the `PATH` of the step.
 When it is not there, Dagu can add the vendor's Linux build of these CLIs: `claude`, `codex`, `copilot`,
-`goose` and `opencode`.
+`goose`, `kimi` and `opencode`.
 
 - Dagu downloads the build once for the host, checks it against a known digest, and shares it with the
   sandbox read-only. It picks the build that fits the image, also for an Alpine image. The log of the step
   tells of the download, which fails like that of an [image](#images) when the server sends nothing for
   one minute.
+- The build of `kimi` needs glibc and libstdc++, as images based on Debian and Ubuntu have them. Its vendor
+  has no build for Alpine.
 - An entry of `harnesses` whose `binary` is one of these names gets the build too. An entry whose `binary`
   is a path does not.
 - On Linux, adding a build needs Linux 5.12 or later. On an older kernel, the step fails and says so.
@@ -955,9 +957,13 @@ These rules hold for a driven provider:
 | `gemini` | `/etc/gemini-cli` |
 | `goose` | `/etc/goose` |
 | `kilo` | `/etc/kilo` |
+| `kimi` | `/etc/kimi/code` |
 | `opencode` | `/etc/opencode` |
 
 When the sandbox has a file or a symbolic link at this path, the step fails, and the error names the path.
+
+An attempt of `harness.run` on a [model connection](093-model-connections.md) sees an empty folder there too. On
+the own sign-in, the CLI reads the folder.
 
 ### Model connections and MCP servers
 

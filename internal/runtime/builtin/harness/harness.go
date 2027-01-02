@@ -709,7 +709,7 @@ func (e *harnessExecutor) runSubprocessOnce(ctx context.Context, cfg providerCon
 		return nil, err
 	}
 	defer at.close(ctx)
-	turn, err := e.startChatTurn(ctx, cfg.cli, e.effectivePrompt(), true)
+	turn, err := e.startChatTurn(ctx, cfg, e.effectivePrompt(), true)
 	if err != nil {
 		e.exitCode = 1
 		return nil, err
@@ -743,7 +743,7 @@ func (e *harnessExecutor) runSubprocessOnce(ctx context.Context, cfg providerCon
 	// Another step can fetch a secret while the CLI runs (Spec 103).
 	masker := newStepMasker(ctx, append(runSecrets(ctx), e.attemptSecrets...))
 	defer runtime.GetEnv(ctx).RunSecrets.Watch(masker.Add)()
-	view := newLiveView(cfg, stderr, masker)
+	view := newLiveView(cfg, at.gateway, stderr, masker)
 	args = slices.Concat(view.args(), args, turn.args())
 	if at.gateway != nil {
 		args = slices.Concat(at.gateway.args, args)
@@ -772,6 +772,9 @@ func (e *harnessExecutor) runSubprocessOnce(ctx context.Context, cfg providerCon
 		cli := sandboxCLI{
 			args: append([]string{program}, args...), env: env, stdin: stdin,
 			dir: e.workDir, access: access, links: signIn.Links, stderr: tw,
+		}
+		if at.conn != nil && at.cfg.cli.Agent != nil {
+			cli.systemDir = at.cfg.cli.Agent.SystemDir
 		}
 		if boxed, err = e.sandboxCommand(ctx, at.files, cli, turn); err != nil {
 			e.exitCode = 1
@@ -926,8 +929,11 @@ type sandboxCLI struct {
 	// private one of the conversation.
 	access client.Access
 	// links are the symbolic links that the command sees in the sandbox.
-	links  []guest.Link
-	stderr io.Writer
+	links []guest.Link
+	// systemDir is the folder of the system configuration of the CLI, which
+	// the command sees empty, or "".
+	systemDir string
+	stderr    io.Writer
 }
 
 // sandboxCommand returns the command of cli, the CLI of an attempt with
@@ -951,6 +957,9 @@ func (e *harnessExecutor) sandboxCommand(ctx context.Context, files *attemptFile
 	}
 	cmd.Env = env
 	cmd.Links = cli.links
+	if cli.systemDir != "" {
+		cmd.Hidden = []string{cli.systemDir}
+	}
 	cmd.Stderr = cli.stderr
 	if cli.stdin != nil {
 		cmd.Stdin = bytes.NewReader(cli.stdin)
@@ -1561,6 +1570,9 @@ func newHarness(ctx context.Context, step ir.Step) (executor.Executor, error) {
 		if err := validateSkillWorkingDirectory(configs[i], env.WorkingDir); err != nil {
 			return nil, err
 		}
+	}
+	if err := checkHarnessConnections(step, configs); err != nil {
+		return nil, err
 	}
 	if err := checkMCPServers(step, env.DAG, configs, prompt); err != nil {
 		return nil, err

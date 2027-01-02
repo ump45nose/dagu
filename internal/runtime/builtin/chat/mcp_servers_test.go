@@ -58,6 +58,25 @@ func TestMCPServersPinned(t *testing.T) {
 	}, pinned)
 }
 
+// Two tools that the CLI would get under one name fail the start, with an
+// error that names both. A tool that it gets under another name is pinned
+// under its own.
+func TestMCPServersOfferedNames(t *testing.T) {
+	t.Parallel()
+	form := agenttools.ToolForm{Max: ir.MaxToolNameLen, OfferedName: func(name string) string { return strings.ReplaceAll(name, "__", "-") }}
+	gateway := fakeMCPGateway{"docs": catalogOf("find__page", "find-page")}
+	ctx := mcpContext(t, gateway)
+
+	servers, err := agenttools.PinMCPServers(ctx, gateway, []ir.MCPServer{{Connection: "docs", Tools: []string{"find__page"}}}, nil, form)
+	require.NoError(t, err)
+	assert.Equal(t, "docs__find__page", servers[0].Tools[0].Name)
+	_, err = agenttools.PinMCPServers(ctx, gateway, []ir.MCPServer{{Connection: "docs"}}, nil, form)
+	require.ErrorContains(t, err, `the tool name "docs-find-page" comes from both the tool "find__page" of mcp:docs and the tool "find-page" of mcp:docs`)
+	_, err = agenttools.PinMCPServers(ctx, gateway, []ir.MCPServer{{Connection: "docs", Tools: []string{"find-page"}}},
+		map[string]string{"docs-find-page": "dag:pages"}, form)
+	require.ErrorContains(t, err, `the tool name "docs-find-page" comes from both dag:pages and the tool "find-page" of mcp:docs`)
+}
+
 // The model calls a tool of the gateway: the gateway sends the call, the
 // model gets its result, the step log has its line, and the record names
 // the tool's source mcp:<connection>.

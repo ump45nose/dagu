@@ -33,6 +33,11 @@ type MCP struct {
 	// MaxToolName is the longest tool name that the CLI accepts, Prefix
 	// included.
 	MaxToolName int
+	// OfferedName, when set, returns the name under which the loopback MCP
+	// servers offer the tool name to the CLI, for a CLI that does not accept
+	// every name. Only the CLI and its model see it: whatever else names the
+	// tool names it as the step does.
+	OfferedName func(name string) string
 	// Deliver, when set, returns what makes servers the only MCP servers of
 	// the CLI, with the files that it writes through files. It is nil for a
 	// CLI that agent.run gives its servers in the command alone, from
@@ -57,7 +62,7 @@ type Server struct {
 	URL  string
 	// Secret is the bearer key of the attempt for the server.
 	Secret string
-	// Tools are the names of the tools that the server offers.
+	// Tools are the names under which the server offers its tools.
 	Tools []string
 	// CallTimeout is the timeout of the step, or 0 when it has none. A CLI
 	// that limits the time of one call of a tool waits at least this long,

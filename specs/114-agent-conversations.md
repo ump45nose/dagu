@@ -297,8 +297,11 @@ When several turns wait, any of them can be the next. A turn whose process died 
 | Action | `chat` | `ask_user` | `conversation` |
 | --- | --- | --- | --- |
 | `chat.completion` | Any provider | Any provider | Not available |
-| `agent.run` | `claude`, `codex`, or an ACP agent | `claude` or `codex` | `claude`, `codex`, or an ACP agent |
-| `harness.run` | `claude`, or an ACP agent | `claude` | `claude`, or an ACP agent |
+| `agent.run` | `claude`, `codex`, `kimi`, or an ACP agent | `claude`, `codex` or `kimi` | `claude`, `codex`, `kimi`, or an ACP agent |
+| `harness.run` | `claude`, `kimi`, or an ACP agent | `claude` or `kimi` | `claude`, `kimi`, or an ACP agent |
+
+In `harness.run`, `kimi` takes these keys only on a [model connection](093-model-connections.md). Without one,
+validation fails with `connection_required`.
 
 An ACP agent of `harnesses` works with `chat` and `conversation`, but not with
 `ask_user`, `output_schema`, `session` or `fallback`. See [ACP agents](#acp-agents).
@@ -441,10 +444,27 @@ together with the run.
 - **An agent CLI:** Dagu keeps the prompt and the reply of each turn, and the session files of the CLI. It puts
   the files where the CLI reads them before a turn, and removes them after it. So a person who uses the same CLI
   on the host does not find the session there. A relative `CLAUDE_CONFIG_DIR` starts at the working
-  directory of the CLI.
+  directory of the CLI. [The session of `kimi`](#the-session-of-kimi) has rules of its own.
 
 A conversation holds what was said and done. It does not hold the files that the agent changed in the project.
 They stay where the agent wrote them.
+
+### The session of `kimi`
+
+`kimi` binds a session to its first turn: to the working directory, the `system` text, the effort level and the
+built-in tools of that turn. A later step of a conversation can set others, and a step without built-in tools
+gets a new, empty directory in each turn. So before each later turn, Dagu changes some of the session files that
+it gives the CLI:
+
+- In `state.json`, it writes the working directory of the turn. In a Git repository, it does so in the logs of
+  the session too, which then name the directory in which the tools of an agent work.
+- In the log of the agent that answers, it writes the `system` text and the effort level of the turn. A turn
+  without `system` or `effort` keeps the one before. The list of the skills is always that of the turn.
+- In the same log, it removes the list of the tools, which the CLI then writes again from its configuration.
+
+Dagu changes nothing else there. When a file does not have the fields that Kimi Code 2.11.0 writes, the turn
+fails before the CLI starts. The change does not decide what the agent can do: the configuration of each turn
+refuses every tool that its step leaves off.
 
 ### What an unfinished turn leaves behind
 
@@ -467,7 +487,7 @@ setting of the coordinator applies.
 ### Secrets
 
 - A person sees every message with the secrets of the run masked.
-- The session files stay as the CLI wrote them, because it cannot continue from changed files. They can hold a
+- Dagu does not mask the session files, because the CLI cannot continue from masked ones. They can hold a
   secret in plain text. No API returns them.
 - A run masks its own secrets and those of the runs above it. So a secret that only a child run declares can
   appear in turns that other runs add to the same conversation.

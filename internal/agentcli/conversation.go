@@ -6,6 +6,7 @@ package agentcli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -28,12 +29,12 @@ import (
 type Conversation struct {
 	// NewID returns the ID of the new conversation name of the root DAG-run
 	// root, which Dagu chooses and the first turn passes to the CLI. It is
-	// nil for a CLI that chooses the ID itself, which FindID then reads.
+	// nil for a CLI that chooses the ID itself, which Find then reads.
 	NewID func(root ir.DAGRunRef, name string) string
-	// FindID returns the ID of the one conversation whose files fsys, the
-	// folder of Placement.Dir after the first turn, holds. It is set when
-	// NewID is nil.
-	FindID func(fsys fs.FS) (string, error)
+	// Find returns the ID of the one conversation whose files fsys, the
+	// folder of Placement.Dir after the first turn, holds, and the folder of
+	// these files, a slash path in fsys. It is set when NewID is nil.
+	Find func(fsys fs.FS) (id, folder string, err error)
 	// IDOf returns the ID of the one conversation that names, the slash
 	// paths that Files returned for it, belong to. It is set when NewID is
 	// nil.
@@ -46,8 +47,13 @@ type Conversation struct {
 	// turns run in the resolved folder, the workDir of Place.
 	RealWorkDir bool
 	// Files returns the sorted slash paths of the regular files of
-	// conversation id in fsys, the folder of Placement.Dir.
+	// conversation id in fsys, the folder of these files.
 	Files func(fsys fs.FS, id string) ([]string, error)
+	// Rewrite writes to w the file name of the earlier turns, a slash path of
+	// Files with the content r, as the CLI needs it to continue the
+	// conversation in the turn next. It is nil for a CLI that continues from
+	// the files as it wrote them.
+	Rewrite func(w io.Writer, name string, r io.Reader, next Continuation) error
 	// Discard returns the slash paths, in Placement.StateDir, of the
 	// folders of conversation id that hold state of one turn, which no turn
 	// keeps and every turn removes. It is nil for a CLI with no such
@@ -95,13 +101,29 @@ func (p Provider) Conversation(harness bool) (*Conversation, error) {
 
 // Placement is where a turn keeps the files of a conversation.
 type Placement struct {
-	// Dir is the folder of the files. The turn places the files of the
-	// earlier turns there, at the paths that Files returned, and the CLI
-	// writes its files there.
+	// Dir is the folder in which the CLI writes the files.
 	Dir string
+	// Folder is the folder in Dir, a slash path, in which the turn places the
+	// files of the earlier turns, at the paths that Files returned, or "" for
+	// Dir itself. A CLI can start a conversation in another folder of Dir,
+	// which Find then returns.
+	Folder string
 	// StateDir is the folder of the paths that Conversation.Discard
 	// returns, or "" for a CLI with none.
 	StateDir string
+}
+
+// Continuation is what a turn that continues a conversation runs with.
+type Continuation struct {
+	// WorkDir is the working directory of the CLI, as Place takes it.
+	WorkDir string
+	// Effort is the effort level of the turn, or "" for none.
+	Effort string
+	// System is the system text of the turn, or "" for none.
+	System string
+	// SkillList is the list of the skills that the turn reads with tools, or ""
+	// for none.
+	SkillList string
 }
 
 // Turn is the turn of a conversation that an attempt runs.
@@ -110,7 +132,7 @@ type Turn struct {
 	// that chooses the ID itself.
 	ID string
 	// Resume reports that earlier turns started the conversation, whose
-	// files the attempt placed in Placement.Dir.
+	// files the attempt placed.
 	Resume bool
 }
 
@@ -194,7 +216,8 @@ func derivedConversationID(root ir.DAGRunRef, name string) string {
 }
 
 // canonicalUUID reports whether text is a UUID in its canonical lower-case
-// form, the form of the IDs of the conversations of claude and codex.
+// form, the form of the IDs of the conversations of claude and codex, and of
+// those of kimi after their prefix.
 func canonicalUUID(text string) bool {
 	id, err := uuid.Parse(text)
 	return err == nil && id.String() == text

@@ -216,6 +216,43 @@ steps:
 	expectNoConversationState(t, env)
 }
 
+// The steps of a conversation of kimi continue its session, which the CLI binds
+// to the working directory, the instructions and the tools of its first turn: each
+// step runs in its own directory with its own system text, and one without a text
+// keeps the one before.
+func TestKimiConversation(t *testing.T) {
+	t.Parallel()
+
+	dagu := harness.NewRunner(t)
+	env := agentEnv(t, dagu)
+	buildCLI(t, dagu, "kimi")
+	dagu.WriteFile(agentFile, fmt.Sprintf(`name: %s
+working_dir: .
+llm: { connection: anthropic-main, model: claude-sonnet-4-6 }
+steps:
+  - id: plan
+    action: agent.run
+    with: { provider: kimi, prompt: Plan., system: Be brief., conversation: main }
+  - id: implement
+    action: harness.run
+    depends: [plan]
+    working_dir: work
+    with: { provider: kimi, connection: anthropic-main, prompt: Implement., conversation: main }
+  - id: review
+    action: agent.run
+    depends: [implement]
+    with: { provider: kimi, prompt: Review., system: Be strict., conversation: main }
+`, agentDAG))
+	const runID = "spec114-kimi"
+	dagu.RunWithEnv(env, "start", "--run-id="+runID, agentFile).ExpectExitCode(0)
+	show := dagu.RunWithEnv(env, "chat", "show", "--run-id="+runID, "--step=review", agentFile)
+	show.ExpectExitCode(0)
+	show.ExpectStdout("user:\nPlan.\n\nassistant:\nreply 1 to Plan. with Be brief.\n\n" +
+		"user:\nImplement.\n\nassistant:\nreply 2 to Implement. with Be brief.\n\n" +
+		"user:\nReview.\n\nassistant:\nreply 3 to Review. with Be strict.\n\nStep review is succeeded.\n")
+	expectNoConversationState(t, env)
+}
+
 func TestRelativeClaudeConfig(t *testing.T) {
 	t.Parallel()
 	dagu := harness.NewRunner(t)
@@ -283,8 +320,8 @@ func TestConversationConfig(t *testing.T) {
 
 // expectNoConversationState fails when an entry of a conversation stays
 // where a CLI of the environment env wrote it: below projects, session-env,
-// or file-history of its config directory, in the home or the temporary
-// folder. Only the folders session-env and file-history of the user's own
+// file-history, or the folder of a session of its config directory, in the home
+// or the temporary folder. Only the folders session-env and file-history of the user's own
 // config directory of claude may stay, empty, since the CLI makes them for
 // every session.
 func expectNoConversationState(t *testing.T, env []string) {
@@ -296,7 +333,7 @@ func expectNoConversationState(t *testing.T, env []string) {
 	}
 	held := func(path string) bool {
 		return slices.ContainsFunc(strings.Split(filepath.ToSlash(path), "/"), func(name string) bool {
-			return slices.Contains([]string{"projects", "session-env", "file-history"}, name)
+			return slices.Contains([]string{"projects", "session-env", "file-history"}, name) || strings.HasPrefix(name, "session_")
 		})
 	}
 	for _, dir := range []string{home, envValue(env, "TMPDIR")} {
@@ -369,18 +406,25 @@ func agentEnv(t *testing.T, dagu *harness.Runner) []string {
 	})
 	require.NoError(t, err)
 
-	bin := dagu.ProjectPath("bin")
-	binary := filepath.Join(bin, "claude")
-	if runtime.GOOS == "windows" {
-		binary += ".exe"
-	}
-	output, err := exec.Command("go", "build", "-o", binary, "./testdata/claude").CombinedOutput()
-	require.NoError(t, err, "build the fake claude: %s", output)
 	return []string{
 		"DAGU_HOME=" + filepath.Join(home, "dagu"), "DAGU_DATA_DIR=" + cfg.Paths.DataDir, "DAGU_EXPERIMENTAL_CONNECTIONS=true",
 		"HOME=" + home, "USERPROFILE=" + home, "TMPDIR=" + tmp, "TEMP=" + tmp, "TMP=" + tmp,
-		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"PATH=" + buildCLI(t, dagu, "claude") + string(os.PathListSeparator) + os.Getenv("PATH"),
 	}
+}
+
+// buildCLI builds the fake CLI name, and returns its folder, the same for every
+// fake of the project.
+func buildCLI(t *testing.T, dagu *harness.Runner, name string) string {
+	t.Helper()
+	bin := dagu.ProjectPath("bin")
+	binary := filepath.Join(bin, name)
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	output, err := exec.Command("go", "build", "-o", binary, "./testdata/"+name).CombinedOutput()
+	require.NoError(t, err, "build the fake %s: %s", name, output)
+	return bin
 }
 
 func envValue(env []string, key string) string {

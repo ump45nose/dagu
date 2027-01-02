@@ -110,8 +110,8 @@ The step has `action: agent.run`. Its `with` takes these keys:
 | `max_tool_calls` | integer | The most calls through the tool bridge in one attempt. See [Limits on turns and tool calls](#limits-on-turns-and-tool-calls). |
 | `fallback` | list | Other providers to try after a failed attempt. See [Fallback](#fallback). |
 | `session`, `session_config` | string, list | The session that an ACP agent continues, and its settings. See [Text agents and ACP agents](#text-agents-and-acp-agents). |
-| `chat`, `ask_user` | boolean | Let a person talk with the agent, or answer its questions, as in [Spec 114](114-agent-conversations.md#chat-steps). Only `claude` and `codex` take them. |
-| `conversation` | string | The name of a conversation that several steps share, as in [Spec 114](114-agent-conversations.md#conversations-across-steps). Only `claude` and `codex` take it. |
+| `chat`, `ask_user` | boolean | Let a person talk with the agent, or answer its questions, as in [Spec 114](114-agent-conversations.md#chat-steps). Only `claude`, `codex` and `kimi` take them. |
+| `conversation` | string | The name of a conversation that several steps share, as in [Spec 114](114-agent-conversations.md#conversations-across-steps). Only `claude`, `codex` and `kimi` take it. |
 
 An unknown key, a repeated key or a value of the wrong type is a validation error that names the key.
 
@@ -144,8 +144,8 @@ agents. The name decides how Dagu works with the agent:
 
 | Name | Kind of agent |
 | --- | --- |
-| `claude`, `cline`, `codex`, `copilot`, `deepseek`, `droid`, `gemini`, `goose`, `kilo`, `opencode`, `pi`, `qwen` | [Driven provider](#driven-providers) |
-| `aider`, `amp`, `antigravity`, `cursor`, `grok`, `kimi`, `kiro`, `omp` | [Text agent](#text-agents-and-acp-agents) |
+| `claude`, `cline`, `codex`, `copilot`, `deepseek`, `droid`, `gemini`, `goose`, `kilo`, `kimi`, `opencode`, `pi`, `qwen` | [Driven provider](#driven-providers) |
+| `aider`, `amp`, `antigravity`, `cursor`, `grok`, `kiro`, `omp` | [Text agent](#text-agents-and-acp-agents) |
 | An entry of `harnesses` with no `protocol` | [Text agent](#text-agents-and-acp-agents) |
 | An entry of `harnesses` with `protocol: acp` | [ACP agent](#text-agents-and-acp-agents) |
 
@@ -185,8 +185,7 @@ provider does in its own way.
 Dagu runs these agents without control over their tools. Such an agent uses the tools and the
 permissions of its own setup, and Dagu does not see its tool calls.
 
-A **text agent** is a CLI that prints its answer. Its output is the result. With `kimi`, the result is only
-the last message of the agent, unless `args` choose an output format:
+A **text agent** is a CLI that prints its answer. Its output is the result:
 
 - An exit code other than 0 fails the attempt.
 - An output over 64 MiB fails the attempt.
@@ -377,6 +376,7 @@ allows:
 | `gemini` | Yes | Yes | Only together | Yes |
 | `goose` | No | No | Yes | No |
 | `kilo` | Yes | Yes | Only together | Yes |
+| `kimi` | Yes | Yes | Yes | Yes |
 | `opencode` | Yes | Yes | Only together | Yes |
 | `pi` | Yes | Yes | Yes | No |
 | `qwen` | Yes | No | Only together | Yes |
@@ -421,6 +421,13 @@ a validation error.
 An agent CLI can also limit the length of a tool name. A DAG tool or an MCP tool with a longer name
 fails the step when it starts. The error gives the limit.
 
+`kimi` keeps one `_` where the name of a tool has several in a row: it gets `docs__search` as `docs_search`. Only
+the model sees this name, so use it where a prompt tells the agent which tool to call. Everywhere else, such as
+in `unattended`, in the [list of tool calls](#list-of-tool-calls) and in the logs, the tool has its own name.
+When `kimi` would get two tools under one name, such as `a__b` and `a_b`, or `ask__user` and the
+[question tool](114-agent-conversations.md#chat-steps) `ask_user`, validation fails for DAG tools, and the step
+fails at its start for MCP tools. The error names both.
+
 **Record.** The run keeps the list of the tools that the agent was offered, and links each call to
 its child run.
 
@@ -442,8 +449,8 @@ The providers do not count turns in the same way, so leave some room:
 - `claude`, `gemini`, `goose` and `qwen` count their own turns.
 - For every other driven provider, Dagu counts the model requests, so the step needs a model
   connection. A request that the CLI sends again after a failure counts too.
-- With `cline`, `deepseek`, `droid`, `kilo` and `pi`, a request in which the CLI shortens its own
-  history also counts.
+- With `cline`, `deepseek`, `droid`, `kilo`, `kimi` and `pi`, a request in which the CLI shortens its
+  own history also counts.
 - `droid` needs one more turn to load the tools of the tool bridge and of MCP servers.
 
 **`max_tool_calls`** is the number of calls through the tool bridge that one attempt can make: calls
@@ -480,14 +487,15 @@ A workflow that uses one of these providers can meet the limits of this section.
 These conditions fail the attempt before the agent starts:
 
 - **System-wide configuration.** An administrator can set up `codex`, `copilot`, `droid`, `gemini`,
-  `goose`, `kilo` and `opencode` for every user of a host. Such a configuration can override what the
-  step asks for, so each attempt fails while it exists. The error names the file. An agent in a
+  `goose`, `kilo`, `kimi` and `opencode` for every user of a host. Such a configuration can override what
+  the step asks for, so each attempt fails while it exists. The error names the file. An agent in a
   sandbox does not read the configuration of the host, so it does not matter there.
 - **`goose` on Windows.** It does not run there.
 - **`search` with `pi`.** It needs the programs `rg` and `fd` on the host.
 
 `search` with `kilo` uses the program `rg`. When the host has none, and always on Windows, `kilo`
-downloads it from github.com. Without that access, a search gives the agent an error.
+downloads it from github.com. Without that access, a search gives the agent an error. `kimi` uses the `rg` of
+the host, also on Windows. When the host has none, each attempt downloads it from a server of the vendor.
 
 ### Files that the built-in tools reach
 
@@ -495,7 +503,8 @@ With `kilo` and `opencode`, the file tools stay in the working directory, or in 
 that holds it. With `codex` and `goose`, `write` and `edit` can change every file that the Dagu user
 can change. For the other providers, this spec gives no guarantee.
 
-`kilo` also refuses to read `.env` files. `cline` saves a copy of the working directory, with its
+`kilo` also refuses to read `.env` files. `kimi` refuses to read and to change files that often hold
+a secret, such as `.env` and SSH keys. `cline` saves a copy of the working directory, with its
 untracked files, in the Git repository that holds the directory.
 
 ### Shell patterns
@@ -511,6 +520,9 @@ matches, and these CLIs have rules of their own:
   reach.
 - `qwen` accepts no comma in a pattern. A pattern with one fails the attempt. It also refuses a
   command that it takes for a file change, unless `edit` is on.
+- With `kimi`, a `*` of `allow` stands for no text with an operator of the shell, a `$` or a line end, since
+  such a text can run another command. The pattern `npm *` refuses `npm test > log.txt`. A pattern of `deny`
+  also refuses the same command with `./` before it.
 
 ### Project files that the agent loads by itself
 
@@ -525,6 +537,7 @@ the project that the step does not name:
 | `goose` | Skills, also those of plugins in the project |
 | `kilo` | Rules, modes, workflows and MCP servers from older `kilo` project folders. The commands of those servers run. |
 | `kilo`, `opencode` | An instruction file in a subfolder, such as `AGENTS.md`, when the agent reads a file there |
+| `kimi` | The instruction files `AGENTS.md`, and the names of files and folders |
 | `qwen` | The names of folders |
 
 Give a built-in tool to `cline` or `kilo` only in a project that you trust, because its files can then
@@ -542,6 +555,8 @@ parameter or from another step, and with what Dagu adds to the
   for `/team`.
 - `gemini` reads a word of `system` or of the skill list that starts with `@` as a file to include,
   unless the word is in backticks.
+- `kimi` reads a prompt that starts with `/goal` as a command that keeps the agent at work. Dagu puts the line
+  `Task:` before such a prompt, so the model gets it as text. In `harness.run`, it stays a command of the CLI.
 
 With `kilo`, `system` replaces the main instructions of the CLI instead of adding to them.
 
@@ -609,7 +624,7 @@ it wrote and DAGs that it started.
 
 ## Live progress
 
-While `claude` or `codex` works, the stderr of the step shows each message of the agent and each tool
+While `claude`, `codex` or `kimi` works, the stderr of the step shows each message of the agent and each tool
 call that the CLI reports, on the host and in a sandbox:
 
 ```text
@@ -624,7 +639,7 @@ The lines are those of [Spec 067](067-harness.md#live-progress), with these rule
 
 - A tool of the tool bridge or of an MCP server has its name in the
   [list of tool calls](#list-of-tool-calls), such as `docs__search`.
-- `claude` shows a built-in tool under its own name, such as `Bash`. `codex` shows it as `shell`,
+- `claude` and `kimi` show a built-in tool under its own name, such as `Bash`. `codex` shows it as `shell`,
   `write` or `edit`, and names a file by its whole path.
 - `codex` can fail to report a call. The [list of tool calls](#list-of-tool-calls) still has each call of
   the tool bridge and of an MCP server.

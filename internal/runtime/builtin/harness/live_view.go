@@ -33,6 +33,8 @@ type liveView struct {
 	activities func(line []byte) []agentcli.Activity
 	stepLog    io.Writer
 	masker     *masking.Masker
+	// listeners are the loopback MCP servers of the attempt.
+	listeners []loopbackListener
 	// message is the latest message of the agent, held back until something
 	// follows it: the last one is the reply, which goes to stdout alone.
 	message *agentcli.Activity
@@ -41,15 +43,15 @@ type liveView struct {
 	exited, shown chan struct{}
 }
 
-// newLiveView returns the live view of a harness.run attempt of cfg that
-// writes to stepLog through masker, or nil when its CLI writes no events or
-// the step chooses the form of its stdout.
-func newLiveView(cfg providerConfig, stepLog io.Writer, masker *masking.Masker) *liveView {
+// newLiveView returns the live view of a harness.run attempt of cfg with
+// gateway that writes to stepLog through masker, or nil when its CLI writes no
+// events or the step chooses the form of its stdout.
+func newLiveView(cfg providerConfig, gateway *attemptGateway, stepLog io.Writer, masker *masking.Masker) *liveView {
 	if cfg.cli == nil || !cfg.cli.Live.Applies(cfg.flags) {
 		return nil
 	}
 	return &liveView{
-		live: cfg.cli.Live, activities: cfg.cli.Live.Activities(), stepLog: stepLog, masker: masker,
+		live: cfg.cli.Live, activities: cfg.cli.Live.Activities(), stepLog: stepLog, masker: masker, listeners: gateway.listeners(),
 		exited: make(chan struct{}), shown: make(chan struct{}),
 	}
 }
@@ -72,7 +74,7 @@ func newAgentLiveView(driver *agentcli.Driver, at *agentAttempt) *liveView {
 		return nil
 	}
 	return &liveView{
-		activities: driver.Activities(), stepLog: at.stepLog, masker: at.masker,
+		activities: driver.Activities(), stepLog: at.stepLog, masker: at.masker, listeners: at.listeners(),
 		exited: make(chan struct{}), shown: make(chan struct{}),
 	}
 }
@@ -143,6 +145,7 @@ func (v *liveView) show(activity agentcli.Activity) {
 		v.message = nil
 	}
 	v.showMessage()
+	activity.Tool = ownToolName(activity.Tool, v.listeners...)
 	switch activity.Kind {
 	case agentcli.ActivityMessage:
 		v.message = &activity

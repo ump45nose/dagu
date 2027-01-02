@@ -62,7 +62,15 @@ type player interface {
 	play(scenario string, n int)
 }
 
-// toolCall is a call of a tool of a loopback MCP server.
+// renamer is a dialect whose CLI gets a tool under another name than the step
+// gives it.
+type renamer interface {
+	// offered returns the name under which the CLI gets tool.
+	offered(tool string) string
+}
+
+// toolCall is a call of a tool of a loopback MCP server, by the name that the
+// step gives the tool.
 type toolCall struct {
 	server, tool string
 }
@@ -143,7 +151,11 @@ func record(n int, name, text string) {
 // call calls the tool of c once and answers done.
 func call(c toolCall) {
 	url, header := cli.server(c.server)
-	callBridge(url, header, []bridgeCall{{Name: c.tool}}, func(int, string) {}, func(int, bridgeCall) {})
+	name := c.tool
+	if own, ok := cli.(renamer); ok {
+		name = own.offered(name)
+	}
+	callBridge(url, header, []bridgeCall{{Name: name}}, func(int, string) {}, func(int, bridgeCall) {})
 	cli.answer("done", []toolCall{c})
 }
 

@@ -378,9 +378,10 @@ func TestCodexConversationFiles(t *testing.T) {
 		"2026/12/20/rollout-2026-12-20T19-01-22-" + id + ".json":  file,
 		"2026/12/20/rollout-2026-12-20T19-01-22-" + other + ".jl": file,
 	}
-	found, err := conv.FindID(fsys)
+	found, folder, err := conv.Find(fsys)
 	require.NoError(t, err)
 	assert.Equal(t, id, found)
+	assert.Empty(t, folder)
 	files, err := conv.Files(fsys, id)
 	require.NoError(t, err)
 	assert.Equal(t, []string{rollout}, files)
@@ -388,10 +389,10 @@ func TestCodexConversationFiles(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, id, found, "the names of the files of a conversation name its ID")
 
-	_, err = conv.FindID(fstest.MapFS{"2026/12/20/format.jsonl": file})
+	_, _, err = conv.Find(fstest.MapFS{"2026/12/20/format.jsonl": file})
 	assert.ErrorContains(t, err, "no rollout file")
 	fsys["2026/12/21/rollout-2026-12-21T08-00-00-"+other+".jsonl"] = file
-	_, err = conv.FindID(fsys)
+	_, _, err = conv.Find(fsys)
 	assert.ErrorContains(t, err, "2 conversations")
 	_, err = conv.Files(fsys, "..")
 	assert.Error(t, err)

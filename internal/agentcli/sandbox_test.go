@@ -4,6 +4,7 @@
 package agentcli
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -100,10 +101,13 @@ func TestReleaseBuild(t *testing.T) {
 }
 
 // Each release that Dagu pins has an HTTPS build with a SHA-256 for each
-// architecture of Dagu's sandboxes, on every C library. Only a static build
-// runs without one.
+// architecture of Dagu's sandboxes, on the C libraries of want. Only a static
+// build runs without one.
 func TestReleases(t *testing.T) {
-	for name, static := range map[string]bool{"claude": false, "codex": true, "copilot": false, "goose": true, "opencode": false} {
+	linked, static := []Libc{LibcGNU, LibcMusl}, []Libc{LibcNone, LibcGNU, LibcMusl}
+	for name, want := range map[string][]Libc{
+		"claude": linked, "codex": static, "copilot": linked, "goose": static, "kimi": {LibcGNU}, "opencode": linked,
+	} {
 		cli, ok := Lookup(name)
 		require.True(t, ok, name)
 		release := cli.Sandbox.Release
@@ -112,11 +116,10 @@ func TestReleases(t *testing.T) {
 		for _, arch := range []string{"amd64", "arm64"} {
 			for _, libc := range []Libc{LibcNone, LibcGNU, LibcMusl} {
 				b, ok := release.Build(arch, libc)
-				if libc == LibcNone && !static {
-					require.False(t, ok, "%s %s", name, arch)
+				require.Equal(t, slices.Contains(want, libc), ok, "%s %s %q", name, arch, libc)
+				if !ok {
 					continue
 				}
-				require.True(t, ok, "%s %s %q", name, arch, libc)
 				require.Regexp(t, `^https://`, b.URL)
 				require.Regexp(t, `^[0-9a-f]{64}$`, b.SHA256)
 			}

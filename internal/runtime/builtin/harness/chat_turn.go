@@ -65,16 +65,24 @@ type chatTurn struct {
 	// the turn started on.
 	activeID string
 	head     dagrun.ConversationHead
-	// turn tells the CLI whether it starts or continues the conversation.
-	turn   agentcli.Turn
-	record dagrun.ConversationTurn
+	// turn tells the CLI whether it starts or continues the conversation, effort
+	// is the effort level of the turn on its model connection, and system and
+	// skillList the system text of an agent.run step and the list of its skills.
+	turn      agentcli.Turn
+	effort    string
+	system    string
+	skillList string
+	record    dagrun.ConversationTurn
 	// root is the root DAG-run and name the conversation of the turn.
 	root ir.DAGRunRef
 	name string
-	// cli is the name of the CLI. dir is the folder of the placed files, and
-	// placed removes them; both are unset before the files are placed.
+	// cli is the name of the CLI. dir is the folder in which the CLI writes its
+	// files, folder the one in it, a slash path, that holds those of the
+	// conversation, and placed removes them. They are unset before the files of
+	// the head are placed.
 	cli    string
 	dir    string
+	folder string
 	placed *agentturn.Turn
 	// exited tells that the CLI exited on its own, with success or failure,
 	// and reply is the stdout of a harness.run CLI that did, up to the
@@ -88,16 +96,17 @@ type chatTurn struct {
 	log io.Writer
 }
 
-// startChatTurn starts the turn of the step of e, whose CLI is cli, in the
-// conversation that the step continues, in the store of the run, and
+// startChatTurn starts the turn of the step of e, which runs the CLI of cfg, in
+// the conversation that the step continues, in the store of the run, and
 // returns nil for a step that holds no conversation. prompt is the prompt
 // of the turn: the message that it answers, or the step's own prompt.
 // harness tells whether the step is a harness.run step, which places the
 // arguments of the turn itself.
-func (e *harnessExecutor) startChatTurn(ctx context.Context, cli *agentcli.CLI, prompt string, harness bool) (*chatTurn, error) {
+func (e *harnessExecutor) startChatTurn(ctx context.Context, cfg providerConfig, prompt string, harness bool) (*chatTurn, error) {
 	if !e.step.HoldsConversation() {
 		return nil, nil
 	}
+	cli := cfg.cli
 	var adapter *agentcli.Conversation
 	if cli != nil {
 		adapter = cli.Conversation
@@ -125,7 +134,7 @@ func (e *harnessExecutor) startChatTurn(ctx context.Context, cli *agentcli.CLI, 
 		t.release(ctx)
 		return nil, errors.New("chat: the conversation belongs to an ACP agent, which a CLI turn cannot continue")
 	}
-	t.adapter, t.cli, t.turn = adapter, cli.Name, agentcli.Turn{Resume: len(t.head.Files) > 0}
+	t.adapter, t.cli, t.turn, t.effort = adapter, cli.Name, agentcli.Turn{Resume: len(t.head.Files) > 0}, cfg.effort
 	switch {
 	case adapter.NewID != nil:
 		t.turn.ID = adapter.NewID(t.root, t.name)
@@ -345,9 +354,7 @@ func (t *chatTurn) place(ctx context.Context, env []string, workDir string, file
 	if err != nil {
 		return "", fmt.Errorf("chat: place the conversation: %w", err)
 	}
-	return workDir, t.fill(ctx, agentturn.Files{
-		Dir: placement.Dir, StateDir: placement.StateDir, AttemptDir: files.holding(placement.Dir),
-	})
+	return workDir, t.fill(ctx, workDir, placement, files.holding(placement.Dir))
 }
 
 // realDir returns the absolute path of dir with every symbolic link resolved.
@@ -377,7 +384,7 @@ func (t *chatTurn) placeInSandbox(ctx context.Context, env []string, workDir str
 		return nil, fmt.Errorf("chat: make the folder of the conversation: %w", err)
 	}
 	dir := filepath.Join(private, "conversation")
-	if err := t.fill(ctx, agentturn.Files{Dir: dir, AttemptDir: private}); err != nil {
+	if err := t.fill(ctx, workDir, agentcli.Placement{Dir: dir, Folder: placement.Folder}, private); err != nil {
 		return nil, err
 	}
 	shares := []client.Share{{Path: placement.Dir, Source: dir}}
@@ -394,31 +401,54 @@ func (t *chatTurn) placeInSandbox(ctx context.Context, env []string, workDir str
 	return shares, nil
 }
 
-// fill records files, the folders of the turn, in the journal of the turns,
-// and puts the files of the head in files.Dir.
-func (t *chatTurn) fill(ctx context.Context, files agentturn.Files) error {
-	files.CLI, files.Conversation = t.cli, t.turn.ID
+// fill records the folders of placement in the journal of the turns, with
+// attemptDir, the private folder of the attempt that holds them, if any, and
+// puts the files of the head there for a CLI that runs in workDir.
+func (t *chatTurn) fill(ctx context.Context, workDir string, placement agentcli.Placement, attemptDir string) error {
 	var err error
-	if t.placed, err = agentturn.NewJournal(config.GetConfig(ctx).Paths.HostDataDir()).Begin(ctx, files); err != nil {
+	if t.placed, err = agentturn.NewJournal(config.GetConfig(ctx).Paths.HostDataDir()).Begin(ctx, agentturn.Files{
+		CLI: t.cli, Conversation: t.turn.ID, Dir: filepath.Join(placement.Dir, filepath.FromSlash(placement.Folder)),
+		StateDir: placement.StateDir, AttemptDir: attemptDir,
+	}); err != nil {
 		return fmt.Errorf("chat: %w", err)
 	}
-	t.dir = files.Dir
-	root, err := os.OpenRoot(t.dir)
+	t.dir, t.folder = placement.Dir, placement.Folder
+	root, err := t.openFolder()
 	if err != nil {
 		return fmt.Errorf("chat: open the folder of the conversation: %w", err)
 	}
 	defer func() { _ = root.Close() }()
 	if _, err := t.conv.ReadFiles(ctx, func(file dagrun.ConversationFile, data io.Reader) error {
-		return writeConversationFile(root, file.Name, data)
+		return writeConversationFile(root, file.Name, func(w io.Writer) error {
+			if t.adapter.Rewrite != nil {
+				return t.adapter.Rewrite(w, file.Name, data, agentcli.Continuation{
+					WorkDir: workDir, Effort: t.effort, System: t.system, SkillList: t.skillList,
+				})
+			}
+			_, err := io.Copy(w, data)
+			return err
+		})
 	}); err != nil {
 		return fmt.Errorf("chat: place the conversation: %w", err)
 	}
 	return nil
 }
 
-// writeConversationFile writes data to the new file name, a slash path in
-// root, owner-only. It never follows a link that the CLI left at name.
-func writeConversationFile(root *os.Root, name string, data io.Reader) error {
+// openFolder opens the folder of the files of the conversation, to which no link
+// of the CLI leads Dagu out of its own folder.
+func (t *chatTurn) openFolder() (*os.Root, error) {
+	root, err := os.OpenRoot(t.dir)
+	if err != nil || t.folder == "" {
+		return root, err
+	}
+	defer func() { _ = root.Close() }()
+	return root.OpenRoot(filepath.FromSlash(t.folder))
+}
+
+// writeConversationFile makes the new file name, a slash path in root,
+// owner-only, with what write writes. It never follows a link that the CLI left
+// at name.
+func writeConversationFile(root *os.Root, name string, write func(w io.Writer) error) error {
 	rel := filepath.FromSlash(name)
 	if err := root.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
 		return err
@@ -427,7 +457,7 @@ func writeConversationFile(root *os.Root, name string, data io.Reader) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(file, data)
+	err = write(file)
 	return errors.Join(err, file.Close())
 }
 
@@ -446,17 +476,20 @@ func (t *chatTurn) keep(ctx context.Context, succeeded bool, reply string, mask 
 	}
 	// The CLI has exited, so a timeout that expires now does not undo it.
 	ctx = context.WithoutCancel(ctx)
-	fsys := os.DirFS(t.dir)
-	id := t.turn.ID
-	if id == "" {
+	if t.turn.ID == "" {
 		var err error
-		if id, err = t.adapter.FindID(fsys); err != nil {
+		if t.turn.ID, t.folder, err = t.adapter.Find(os.DirFS(t.dir)); err != nil {
 			t.release(ctx)
 			return fmt.Errorf("chat: %w", err)
 		}
-		t.turn.ID = id
 	}
-	names, err := t.adapter.Files(fsys, id)
+	root, err := t.openFolder()
+	if err != nil {
+		t.release(ctx)
+		return fmt.Errorf("chat: open the folder of the conversation: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	names, err := t.adapter.Files(root.FS(), t.turn.ID)
 	if err == nil && len(names) == 0 {
 		err = errNoConversationFile
 	}
@@ -464,14 +497,14 @@ func (t *chatTurn) keep(ctx context.Context, succeeded bool, reply string, mask 
 		t.release(ctx)
 		return fmt.Errorf("chat: %w", err)
 	}
-	updates, closeFiles, err := t.collect(names)
+	updates, closeFiles, err := t.collect(root, names)
 	defer closeFiles()
 	if err != nil {
 		t.release(ctx)
 		return fmt.Errorf("chat: read the files of the conversation: %w", err)
 	}
 	record := t.record
-	record.SessionID = id
+	record.SessionID = t.turn.ID
 	record.Prompt, record.Reply, record.Succeeded = mask(record.Prompt), mask(reply), succeeded
 	record.Host, _ = os.Hostname()
 	record.EndedAt = time.Now().UTC()
@@ -483,22 +516,17 @@ func (t *chatTurn) keep(ctx context.Context, succeeded bool, reply string, mask 
 	return nil
 }
 
-// collect returns the updates of the files names that the CLI holds:
+// collect returns the updates of the files names of root that the CLI holds:
 // the bytes past the head of a file whose bytes at the head did not
 // change, and each other file whole. Each update reads its file when
 // KeepTurn reads it, so one file is open at a time. closeFiles closes the
 // files that the updates opened.
-func (t *chatTurn) collect(names []string) (updates []dagrun.ConversationFileUpdate, closeFiles func(), err error) {
+func (t *chatTurn) collect(root *os.Root, names []string) (updates []dagrun.ConversationFileUpdate, closeFiles func(), err error) {
 	var readers []*fileReader
-	root, err := os.OpenRoot(t.dir)
-	if err != nil {
-		return nil, func() {}, err
-	}
 	closeFiles = func() {
 		for _, reader := range readers {
 			_ = reader.Close()
 		}
-		_ = root.Close()
 	}
 	for _, name := range names {
 		update, changed, err := t.fileUpdate(root, name)

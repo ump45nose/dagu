@@ -71,10 +71,10 @@ func init() {
 		// Only agent.run holds a conversation of codex: in harness.run, the
 		// shared CODEX_HOME does not show which rollout file a turn wrote.
 		Conversation: &Conversation{
-			FindID: codexFindID,
-			IDOf:   codexIDOf,
-			Place:  codexConversationPlace,
-			Files:  codexConversationFiles,
+			Find:  codexFind,
+			IDOf:  codexIDOf,
+			Place: codexConversationPlace,
+			Files: codexConversationFiles,
 			// --remote keeps the session in another app server.
 			Refused: Refusal{"ephemeral", "worktree", "cloud", "remote"},
 		},
@@ -717,17 +717,18 @@ func codexConversationPlace(env []string, _ string) (Placement, error) {
 	return Placement{Dir: filepath.Join(home, codexSessionsDir)}, nil
 }
 
-// codexFindID returns the ID of the one conversation whose rollout file is
-// in fsys.
-func codexFindID(fsys fs.FS) (string, error) {
+// codexFind returns the ID of the one conversation whose rollout file is in
+// fsys, the folder of the files of every conversation.
+func codexFind(fsys fs.FS) (string, string, error) {
 	files, err := regularFiles(fsys, ".", func(rel string) bool {
 		_, ok := codexRolloutID(rel)
 		return ok
 	})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return codexIDOf(files)
+	id, err := codexIDOf(files)
+	return id, "", err
 }
 
 // codexIDOf returns the ID of the one conversation whose rollout files

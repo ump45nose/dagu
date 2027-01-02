@@ -297,7 +297,7 @@ func (a *agentHarness) attempt(ctx context.Context, cfg providerConfig, text att
 	if a.agent == nil {
 		return a.runACPAgent(ctx, cfg, text)
 	}
-	turn, err := a.startChatTurn(ctx, a.cli, text.prompt, false)
+	turn, err := a.startChatTurn(ctx, cfg, text.prompt, false)
 	if err != nil {
 		return err
 	}
@@ -345,6 +345,19 @@ type agentAttempt struct {
 	// final answer of its CLI.
 	turn  *chatTurn
 	reply string
+}
+
+// listeners returns the tool bridge and the MCP gateway of at, those that it
+// has.
+func (at *agentAttempt) listeners() []loopbackListener {
+	var listeners []loopbackListener
+	if at.bridge != nil {
+		listeners = append(listeners, at.bridge)
+	}
+	if at.gateway != nil {
+		listeners = append(listeners, at.gateway)
+	}
+	return listeners
 }
 
 // stepText is the text of the step with its value references resolved.
@@ -530,14 +543,23 @@ func (a *agentHarness) prepare(ctx context.Context, cfg providerConfig, text att
 		secrets = append(secrets, at.bridge.Secret())
 	}
 	at.masker = newStepMasker(ctx, secrets)
+	if turn != nil {
+		turn.system = scope.system
+	}
 	// The system text lists the skills that the bridge serves, as the system
 	// message of Spec 090 does.
+	var skillList string
 	if skillSet := scope.registry.SkillSet(); skillSet != nil {
+		skillList = skillSet.AppendSection("", at.masker.MaskString)
 		scope.system = skillSet.AppendSection(scope.system, at.masker.MaskString)
 		// The joined text can spell a secret that neither part holds.
 		if holdsSecret(scope.system, runSecrets(ctx)) {
 			return nil, errors.New("agent.run: the system text with the list of the skills holds the value of a secret of the run, which never goes in the arguments of the CLI")
 		}
+	}
+
+	if turn != nil {
+		turn.skillList = skillList
 	}
 
 	var servers []agentcli.Server
@@ -558,8 +580,11 @@ func (a *agentHarness) prepare(ctx context.Context, cfg providerConfig, text att
 	at.in = agentcli.Input{
 		Attempt: agentcli.Attempt{Options: at.cfg.flags, Args: at.cfg.args}, Files: at.files,
 		Prompt: text.prompt, Stdin: text.stdin, Args: text.args, Model: at.cfg.model, Effort: at.cfg.effort,
-		System: scope.system, Tools: scope.tools, Servers: servers, MCP: delivery, MaxTurns: scope.maxTurns,
+		System: scope.system, SkillList: skillList, Tools: scope.tools, Servers: servers, MCP: delivery, MaxTurns: scope.maxTurns,
 		SchemaJSON: text.schema, Turn: turn.agentTurn(),
+	}
+	if at.conn != nil {
+		at.in.Route = at.conn.route
 	}
 	if err := a.mountStepSkills(ctx, at, scope.registry); err != nil {
 		return nil, err
@@ -678,7 +703,7 @@ func (a *agentHarness) execute(ctx context.Context, at *agentAttempt) (exitCode 
 // the AgentError of a failure. A failure of an attempt whose agent finished
 // its task is a noFallbackError.
 func (a *agentHarness) outcome(ctx context.Context, at *agentAttempt, exitCode int, waitErr error) (agentcli.Transcript, error) {
-	transcript, err := a.parseStream(at, exitCode)
+	transcript, err := a.parseStream(at.spool, exitCode)
 	if err != nil {
 		failure := a.endAttempt(at.stepLog, executor.NewAgentError(ir.AgentKindError, 1, reasonStdout, err))
 		if exitCode == 0 {
@@ -804,7 +829,7 @@ func (a *agentHarness) publish(ctx context.Context, at *agentAttempt, text attem
 			return noFallbackError{a.endAttempt(at.stepLog, failure)}
 		}
 	}
-	if failure := a.succeed(ctx, transcript, at.masker, at.calls); failure != nil {
+	if failure := a.succeed(ctx, transcript, at.masker, at.calls, at.listeners()); failure != nil {
 		return noFallbackError{a.endAttempt(at.stepLog, failure)}
 	}
 	return nil
@@ -903,16 +928,24 @@ func (a *agentHarness) attemptWorkDir(files *attemptFiles) (string, error) {
 }
 
 // succeed publishes the result of a successful attempt with transcript and,
-// for a driven CLI, its tool calls, from those that the loopback servers
-// recorded in calls. A text or ACP agent publishes no tool calls, since
-// Dagu cannot tell them.
-func (a *agentHarness) succeed(ctx context.Context, transcript agentcli.Transcript, masker *masking.Masker, calls *agenttools.CallLog) *executor.AgentError {
+// for a driven CLI, its tool calls, from those that listeners, the loopback
+// servers of the attempt, recorded in calls. A text or ACP agent publishes no
+// tool calls, since Dagu cannot tell them.
+func (a *agentHarness) succeed(ctx context.Context, transcript agentcli.Transcript, masker *masking.Masker, calls *agenttools.CallLog, listeners []loopbackListener) *executor.AgentError {
 	var toolCalls []string
 	if a.driver != nil {
 		// A tool name comes from the agent, so it can hold the relay secret.
-		names := a.driver.ToolCalls(transcript, calls.Calls())
+		admitted := calls.Calls()
+		names := a.driver.ToolCalls(transcript, admitted)
 		toolCalls = make([]string, 0, len(names))
 		for _, name := range names {
+			// The name of an admitted call is that of the step already, and can
+			// look like one that the CLI gives another tool.
+			if i := slices.IndexFunc(admitted, func(call agentcli.Call) bool { return call.Tool == name }); i >= 0 {
+				admitted = slices.Delete(admitted, i, i+1)
+			} else {
+				name = ownToolName(name, listeners...)
+			}
 			toolCalls = append(toolCalls, masker.MaskString(name))
 		}
 	}
@@ -1247,12 +1280,12 @@ func (a *agentHarness) boxedCommand(ctx context.Context, at *agentAttempt, tw io
 		env:   at.cliEnv(withoutSecretValues(a.sandbox.Env(), runSecrets(ctx), at.stepLog)),
 		stdin: at.command.Stdin, dir: at.in.WorkDir, access: access, stderr: tw,
 	}
+	if a.driver != nil {
+		cli.systemDir = a.driver.SystemDir
+	}
 	cmd, err := a.sandboxCommand(ctx, at.files, cli, at.turn)
 	if err != nil {
 		return nil, err
-	}
-	if a.driver != nil && a.driver.SystemDir != "" {
-		cmd.Hidden = []string{a.driver.SystemDir}
 	}
 	cmd.Stdout = at.spool
 	if cmd.Env, err = agentProcessEnv(a.step.Name, cmd.Args, cmd.Env, runSecrets(ctx), at.files.written); err != nil {
@@ -1273,13 +1306,13 @@ func (at *agentAttempt) cliEnv(env []string) []string {
 	return env
 }
 
-// parseStream reads the stream of the CLI of at, which exited with exitCode,
-// from its spool.
-func (a *agentHarness) parseStream(at *agentAttempt, exitCode int) (agentcli.Transcript, error) {
-	if _, err := at.spool.Seek(0, io.SeekStart); err != nil {
+// parseStream reads the stream of the CLI that exited with exitCode from
+// spool.
+func (a *agentHarness) parseStream(spool *os.File, exitCode int) (agentcli.Transcript, error) {
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
 		return agentcli.Transcript{}, err
 	}
-	return a.agent.Parse(at.in, at.spool, exitCode)
+	return a.agent.Parse(spool, exitCode)
 }
 
 // fileUsage returns the token usage that the CLI wrote to file, or nil when

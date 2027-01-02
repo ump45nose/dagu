@@ -555,6 +555,36 @@ func TestAgentRunNeedsAConnection(t *testing.T) {
 	}
 }
 
+// harness.run takes MCP servers and a conversation with kimi only on a model
+// connection, in the step and in an entry of its fallback. The one of the DAG can
+// be it, as ai.require_connections decides at the start of the step. Without these
+// keys, kimi runs on its own sign-in.
+func TestHarnessNeedsAConnection(t *testing.T) {
+	t.Parallel()
+
+	const required = ": connection_required: harness.run takes mcp_servers, ask_user, chat and conversation with kimi only on a model connection"
+	for with, field := range map[string]string{
+		"{ provider: kimi, prompt: hi }":                                                       "",
+		"{ provider: kimi, connection: c, model: m, prompt: hi, mcp_servers: [docs] }":         "",
+		"{ provider: kimi, prompt: hi, mcp_servers: [docs] }":                                  "with.connection",
+		"{ provider: kimi, connection: c, model: m, prompt: hi, chat: true }":                  "",
+		"{ provider: kimi, prompt: hi, chat: true }":                                           "with.connection",
+		"{ provider: kimi, prompt: hi, ask_user: true }":                                       "with.connection",
+		"{ provider: kimi, prompt: hi, conversation: c }":                                      "with.connection",
+		"{ provider: claude, prompt: hi, mcp_servers: [docs], fallback: [{ provider: kimi }]}": "with.fallback[0].connection",
+	} {
+		_, err := spec.LoadYAML(t.Context(), []byte("steps:\n  - id: s\n    action: harness.run\n    with: "+with+"\n"), spec.WithDAGsDir(t.TempDir()))
+		if field == "" {
+			require.NoError(t, err, with)
+			continue
+		}
+		require.ErrorIs(t, err, connection.ErrConnectionRequired, with)
+		require.ErrorContains(t, err, "field 'steps.s."+field+"'"+required, with)
+		_, err = spec.LoadYAML(t.Context(), []byte("llm: { connection: c, model: m }\nsteps:\n  - id: s\n    action: harness.run\n    with: "+with+"\n"), spec.WithDAGsDir(t.TempDir()))
+		require.NoError(t, err, with)
+	}
+}
+
 // On its own sign-in, codex needs a model and keeps no turn limit, in the
 // step and in an entry of its fallback. A connection of the step does not
 // count for the entry.
@@ -938,6 +968,27 @@ func TestAgentRunSkillToolNames(t *testing.T) {
 		_, err := loadAgentRunStep(t, dir, with)
 		require.NoError(t, err, with)
 	}
+}
+
+// A step of kimi, which gets a__b and a_b under one name, cannot have both, and
+// cannot name a tool like the question of ask_user or a tool of its skills either.
+func TestAgentRunKimiToolNames(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeSkill(t, dir, "tone", skillFile("tone", "Voice", "Be kind.\n"))
+	const with = "{ provider: kimi, connection: c, model: m, prompt: hello, "
+	for keys, want := range map[string]string{
+		"dags: [{ name: lookup }, { name: a__b }, { name: a_b }] }":       `'with.dags[2]': the provider "kimi" gets the tools "a__b" and "a_b" under one name, "a_b"`,
+		"ask_user: true, dags: [{ name: lookup }, { name: ask__user }] }": `'with.dags[1]': the provider "kimi" gets the tools "ask_user" and "ask__user" under one name, "ask_user"`,
+		"ask_user: true, dags: [{ name: lookup }, { name: ask_user }] }":  `'with.dags[1]': the tool name "ask_user" is reserved for the question of ask_user`,
+		"skills: [tone], dags: [{ name: load__skill }] }":                 `'with.dags[0]': the provider "kimi" gets the tools "load_skill" and "load__skill" under one name, "load_skill"`,
+	} {
+		_, err := loadAgentRunStep(t, dir, with+keys)
+		require.ErrorContains(t, err, want, keys)
+	}
+	_, err := loadAgentRunStep(t, dir, with+"dags: [{ name: a__b }, { name: ask__user }, { name: load__skill }] }")
+	require.NoError(t, err)
 }
 
 // The entries of dags keep their order and their params.

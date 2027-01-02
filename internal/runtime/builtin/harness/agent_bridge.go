@@ -80,13 +80,20 @@ func (a *agentHarness) bridgeCatalog(ctx context.Context, secrets []string) (*ag
 	if err := checkServedTools(tools, secrets); err != nil {
 		return nil, err
 	}
+	// taken maps each name that the bridge offers to its tool.
+	taken := make(map[string]string, len(tools))
 	for _, tool := range tools {
 		name := tool.Function.Name
+		offered := form.Offered(name)
 		// Dagu does not cut the name: the author uses a DAG with a shorter name.
-		if len(form.Prefix+name) > form.Max {
+		if len(form.Prefix+offered) > form.Max {
 			return nil, fmt.Errorf("agent.run: the tool %q is too long for the tool bridge: the CLI takes at most %d characters for %s<name>",
 				name, form.Max, form.Prefix)
 		}
+		if other, ok := taken[offered]; ok {
+			return nil, fmt.Errorf("agent.run: the CLI gets the tools %q and %q under one name, %q", other, name, offered)
+		}
+		taken[offered] = name
 		if input := form.AddedInput(tool.Function.Parameters); input != "" {
 			return nil, fmt.Errorf("agent.run: the tool %q declares the input %q, which the CLI adds to each tool for its own use", name, input)
 		}
@@ -170,7 +177,7 @@ func (e *harnessExecutor) openBridge(ctx context.Context, registry *agenttools.T
 		DAGRunID:       runtime.GetDAGContext(ctx).DAGRunID,
 		Step:           e.step.Name,
 		Calls:          calls,
-		CLIInputs:      cli.MCP.AddedInputs,
+		Form:           toolForm(cli, agentcli.BridgeServer),
 	})
 	if err != nil {
 		return nil, err

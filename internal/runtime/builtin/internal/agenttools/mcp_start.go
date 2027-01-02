@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/dagucloud/dagu/v3/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v3/internal/cmn/logger/tag"
@@ -24,13 +25,51 @@ import (
 var ErrNoMCPGateway = errors.New("gateway_unavailable: this run has no MCP gateway")
 
 // ToolForm is how the model or the CLI of a step takes a tool of a
-// loopback MCP server: Prefix starts the name of the tool, which has at
-// most Max characters, and AddedInputs are the inputs that the CLI adds to
-// each tool for its own use.
+// loopback MCP server: OfferedName returns the name under which the server
+// offers a tool, or is nil when it offers each under its own name, Prefix
+// starts the name that the server offers, which has at most Max characters
+// then, and AddedInputs are the inputs that the CLI adds to each tool for its
+// own use.
 type ToolForm struct {
 	Prefix      string
 	Max         int
+	OfferedName func(name string) string
 	AddedInputs []string
+}
+
+// Offered returns the name under which the server offers the tool name.
+func (f ToolForm) Offered(name string) string {
+	if f.OfferedName == nil {
+		return name
+	}
+	return f.OfferedName(name)
+}
+
+// ownNames are the own names of the tools of a loopback MCP server.
+type ownNames struct {
+	// prefix is the Prefix of the ToolForm of the CLI.
+	prefix string
+	// tools maps the name under which the server offers a tool to the tool's
+	// own name.
+	tools map[string]string
+}
+
+// of returns the own name of the tool that the CLI calls offered, and offered
+// itself with false when the server offers no such tool.
+func (n ownNames) of(offered string) (string, bool) {
+	if own, ok := n.tools[offered]; ok {
+		return own, true
+	}
+	return offered, false
+}
+
+// reported is of for name, a name in the output of the CLI, which can start
+// with the prefix.
+func (n ownNames) reported(name string) (string, bool) {
+	if own, ok := n.of(strings.TrimPrefix(name, n.prefix)); ok {
+		return own, true
+	}
+	return name, false
 }
 
 // AddedInput returns the input of AddedInputs that schema, the input schema
@@ -62,8 +101,8 @@ func requires(required any, input string) bool {
 // StartMCP makes the start checks of servers, the mcp_servers of the step
 // named step, and returns the gateway's policy of the attempt, whose calls
 // write their lines to stepLog. sources maps each other tool name of the
-// step to the source of the tool, and form is how the model or the CLI
-// takes a tool of the gateway. cli marks a step whose CLI
+// step, as form offers it, to the source of the tool, and form is how the
+// model or the CLI takes a tool of the gateway. cli marks a step whose CLI
 // reaches the gateway, whose inline entries may use no secret. The caller
 // closes the session when the attempt ends.
 func StartMCP(ctx context.Context, step string, servers []ir.MCPServer, sources map[string]string, form ToolForm, cli bool, stepLog io.Writer) (*MCPSession, error) {
@@ -98,8 +137,8 @@ func StartMCP(ctx context.Context, step string, servers []ir.MCPServer, sources 
 // tools, each name in tools and unattended is in the catalog, each name in
 // unattended is offered, and each offered tool has a name that no other tool
 // of the step has and that form accepts. sources maps each other tool name
-// of the step to its source. It returns each server with the catalog that
-// attempt read and the tools offered.
+// of the step, as form offers it, to its source. It returns each server with
+// the catalog that attempt read and the tools offered.
 func PinMCPServers(ctx context.Context, attempt runctx.MCPAttempt, servers []ir.MCPServer, sources map[string]string, form ToolForm) ([]MCPServer, error) {
 	// taken maps each name of the step's tools to the tool that gives it,
 	// for an error that names both.
@@ -150,7 +189,8 @@ func PinMCPServers(ctx context.Context, attempt runctx.MCPAttempt, servers []ir.
 			}
 			name := server.ToolName(tool.Name)
 			source := fmt.Sprintf("the tool %q of mcp:%s", tool.Name, conn.Name)
-			if written := form.Prefix + name; len(written) > form.Max {
+			offered := form.Offered(name)
+			if written := form.Prefix + offered; len(written) > form.Max {
 				return nil, fmt.Errorf("mcp_servers: %s gets the name %q, of %d characters, above the limit of %d",
 					source, written, len(written), form.Max)
 			}
@@ -158,10 +198,10 @@ func PinMCPServers(ctx context.Context, attempt runctx.MCPAttempt, servers []ir.
 				return nil, fmt.Errorf("mcp_servers: %s declares the input %q, which the CLI adds to each tool for its own use",
 					source, input)
 			}
-			if other, ok := taken[name]; ok {
-				return nil, fmt.Errorf("mcp_servers: the tool name %q comes from both %s and %s", name, other, source)
+			if other, ok := taken[offered]; ok {
+				return nil, fmt.Errorf("mcp_servers: the tool name %q comes from both %s and %s", offered, other, source)
 			}
-			taken[name] = source
+			taken[offered] = source
 			pinned.Tools = append(pinned.Tools, MCPTool{
 				Name:       name,
 				Tool:       tool,

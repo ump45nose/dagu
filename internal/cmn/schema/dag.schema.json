@@ -7857,9 +7857,9 @@
         "max_tool_iterations": { "type": "integer", "minimum": 1, "description": "Limit of turns of the CLI. An attempt that reaches it before an answer fails. This differs from chat.completion, where reaching the limit does not fail the step." },
         "max_tool_calls": { "type": "integer", "minimum": 1, "default": 100, "description": "Limit of the calls of the tool bridge in one attempt." },
         "session": { "type": "string", "description": "ACP session to continue with session/load. Only an ACP agent takes it. Declare the output session_id to get the session ID." },
-        "chat": { "type": "boolean", "description": "Makes the step a chat step (RFC 040): it holds an agent conversation, which Dagu keeps with the root DAG-run, and each message sent to the waiting step runs a turn in it. The provider is claude, codex, or an ACP agent of harnesses. A chat step takes no session, fallback, or output_schema." },
+        "chat": { "type": "boolean", "description": "Makes the step a chat step (RFC 040): it holds an agent conversation, which Dagu keeps with the root DAG-run, and each message sent to the waiting step runs a turn in it. The provider is claude, codex, kimi, or an ACP agent of harnesses. A chat step takes no session, fallback, or output_schema." },
         "ask_user": { "type": "boolean", "description": "Gives the agent the tool ask_user (RFC 040): a turn that asks waits for the person's answer, which is the next turn's prompt in the same conversation, and a turn that asks nothing ends the step. It takes what a chat step takes. Not valid beside chat." },
-        "conversation": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$", "description": "Names a conversation of the root DAG-run that the step continues (RFC 040). Steps that name one conversation share it, also in child DAG-runs, use one provider, and are ordered by depends. The provider is claude, codex, or an ACP agent of harnesses. A step with a conversation takes no session or fallback." },
+        "conversation": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$", "description": "Names a conversation of the root DAG-run that the step continues (RFC 040). Steps that name one conversation share it, also in child DAG-runs, use one provider, and are ordered by depends. The provider is claude, codex, kimi, or an ACP agent of harnesses. A step with a conversation takes no session or fallback." },
         "mcp_servers": {
           "$ref": "#/definitions/mcpServers",
           "description": "MCP servers that the CLI reaches through the MCP gateway of the step, each an mcp connection (Spec 095). The provider needs an MCP gateway (Spec 091 \"Capabilities\")."
@@ -7941,10 +7941,6 @@
         {
           "if": { "properties": { "with": { "properties": { "provider": { "type": "string", "pattern": "^[\u0009-\u000d \u0085\u00a0\u1680\u2000-\u200a\u2028-\u2029\u202f\u205f\u3000]*kilo[\u0009-\u000d \u0085\u00a0\u1680\u2000-\u200a\u2028-\u2029\u202f\u205f\u3000]*$" } }, "required": ["provider"] } }, "required": ["with"] },
           "then": { "properties": { "with": { "properties": { "tools": { "properties": { "builtin": { "dependencies": { "write": ["edit"], "edit": ["write"] } } } } } } } }
-        },
-        {
-          "if": { "properties": { "with": { "properties": { "provider": { "type": "string", "pattern": "^[\u0009-\u000d \u0085\u00a0\u1680\u2000-\u200a\u2028-\u2029\u202f\u205f\u3000]*kimi[\u0009-\u000d \u0085\u00a0\u1680\u2000-\u200a\u2028-\u2029\u202f\u205f\u3000]*$" } }, "required": ["provider"] } }, "required": ["with"] },
-          "then": { "properties": { "with": { "properties": { "system": false, "dags": false, "max_tool_calls": false, "tools": false, "max_tool_iterations": false, "connection": false, "model": false, "effort": false } } } }
         },
         {
           "if": { "properties": { "with": { "properties": { "provider": { "type": "string", "pattern": "^[\u0009-\u000d \u0085\u00a0\u1680\u2000-\u200a\u2028-\u2029\u202f\u205f\u3000]*kiro[\u0009-\u000d \u0085\u00a0\u1680\u2000-\u200a\u2028-\u2029\u202f\u205f\u3000]*$" } }, "required": ["provider"] } }, "required": ["with"] },
@@ -8585,7 +8581,7 @@
             },
             "chat": {
               "type": "boolean",
-              "description": "Makes the step a chat step (RFC 040): it holds an agent conversation, which Dagu keeps with the root DAG-run, and each message sent to the waiting step runs a turn in it. It never passes to the CLI. The provider is claude or an ACP agent of harnesses. A chat step takes no session, fallback, or output_schema, and no option that would change the session."
+              "description": "Makes the step a chat step (RFC 040): it holds an agent conversation, which Dagu keeps with the root DAG-run, and each message sent to the waiting step runs a turn in it. It never passes to the CLI. The provider is claude, kimi on a model connection, or an ACP agent of harnesses. A chat step takes no session, fallback, or output_schema, and no option that would change the session."
             },
             "ask_user": {
               "type": "boolean",
@@ -8594,7 +8590,7 @@
             "conversation": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_.-]{1,64}$",
-              "description": "Names a conversation of the root DAG-run that the step continues (RFC 040). It never passes to the CLI. Steps that name one conversation share it, also in child DAG-runs, use one provider, and are ordered by depends. The provider is claude or an ACP agent of harnesses. A step with a conversation takes no session or fallback, and no option that would change the session."
+              "description": "Names a conversation of the root DAG-run that the step continues (RFC 040). It never passes to the CLI. Steps that name one conversation share it, also in child DAG-runs, use one provider, and are ordered by depends. The provider is claude, kimi on a model connection, or an ACP agent of harnesses. A step with a conversation takes no session or fallback, and no option that would change the session."
             }
           }
         }
