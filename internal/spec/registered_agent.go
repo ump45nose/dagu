@@ -57,7 +57,7 @@ func parseRegisteredAgent(name string, raw map[string]any) (*ir.HarnessDefinitio
 	}
 	if name != cli.Name && !cli.TakesLogin() {
 		return nil, invalid(registeredCLIKey, fmt.Errorf(
-			"Dagu cannot keep a second login of %[1]s apart from the one that it has; use provider: %[1]s", cli.Name))
+			"a second login of %[1]s cannot be kept apart from the one that it has; use provider: %[1]s", cli.Name))
 	}
 	if agent.Connection != "" {
 		if cli.Model == nil {
