@@ -133,7 +133,7 @@ function answerHosts(
   signIns: Record<string, SandboxSignIn[]> = {},
   mutateSignIns = vi.fn()
 ) {
-  const mutate = vi.fn();
+  const mutate = vi.fn(async () => undefined);
   useQueryMock.mockImplementation(
     (
       path: string,
@@ -265,11 +265,9 @@ describe('SandboxesPage', () => {
     ]);
     renderPage();
 
-    expect(useQueryMock).toHaveBeenCalledWith(
-      '/sandboxes',
-      { params: { query: { remoteNode: 'local' } } },
-      undefined
-    );
+    expect(useQueryMock).toHaveBeenCalledWith('/sandboxes', {
+      params: { query: { remoteNode: 'local' } },
+    });
     const row = screen.getByText('dev').closest('tr') as HTMLElement;
     expect(within(row).getByRole('link', { name: 'dev' })).toHaveAttribute(
       'href',
@@ -1041,6 +1039,24 @@ describe('SandboxesPage', () => {
       { params: { query: { remoteNode: 'local', host: 'off-1' } } },
       expect.anything()
     );
+  });
+
+  // The page and the rows of the server's host show the same list, which
+  // only one of them reads again.
+  it('reads the list of a host once at a time while a sandbox stops', async () => {
+    vi.useFakeTimers();
+    try {
+      const mutate = answerHosts([SERVER_HOST, host('gpu-1')], {
+        server: [sandbox('dev', { state: SandboxState.stopping })],
+        'gpu-1': [sandbox('train')],
+      });
+      renderPage();
+
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(mutate).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // The server takes a worker that stopped for connected until its

@@ -73,6 +73,7 @@ import {
   targetOf,
   useCreateSandbox,
   useSandboxes,
+  useStoppingReads,
 } from './paths';
 import { type PendingAction, SandboxActionDialog } from './SandboxActionDialog';
 import { SignIns } from './SignIns';
@@ -130,7 +131,9 @@ export default function SandboxesPage(): React.ReactElement {
   }, [setTitle, t]);
 
   const query = { params: { query: { remoteNode } } };
-  const list = useSandboxes(query);
+  const list = useQuery('/sandboxes', query);
+  // While workers have hosts too, the rows of each host read its list again.
+  useStoppingReads(list, workers.length === 0);
   const check = useQuery('/sandboxes/check', query);
   const sandboxes = (list.data?.sandboxes ?? []).filter((sandbox) =>
     isSandboxIn(sandbox, selected)
