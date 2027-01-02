@@ -8,12 +8,12 @@ import {
   useNavigate,
   useSearchParams,
 } from 'react-router-dom';
+import { NamespaceState } from '@/api/v1/schema';
 import { useRemoteNodeLinkPending } from '@/components/RemoteNodeLinkGate';
-import { useNamespaces } from '@/contexts/NamespaceContext';
+import { useLinkedNamespace, useNamespaces } from '@/contexts/NamespaceContext';
 import { useSimpleToast } from '@/components/ui/simple-toast';
 import { useI18n } from '@/i18n/I18nProvider';
 import {
-  findNamespace,
   linkedNamespace,
   NAMESPACE_PARAM,
   showsNamespaceResource,
@@ -39,11 +39,12 @@ function isAhead(navigator: object, renderedKey: string): boolean {
 export function NamespaceLinkSync(): null {
   const [searchParams] = useSearchParams();
   const linked = linkedNamespace(searchParams)?.trim() ?? '';
-  const { namespace, loaded, namespaces, selectNamespace } = useNamespaces();
+  const { namespace, loaded, selectNamespace } = useNamespaces();
   // The namespaces read for the selected node are not yet those of the node
   // that the link names.
   const nodePending = useRemoteNodeLinkPending();
   const location = useLocation();
+  const match = useLinkedNamespace(location.pathname, linked);
   const navigate = useNavigate();
   const { navigator } = React.useContext(UNSAFE_NavigationContext);
   const { showToast } = useSimpleToast();
@@ -61,10 +62,10 @@ export function NamespaceLinkSync(): null {
       return;
     }
     handled.current = linked;
-    const match = findNamespace(namespaces, linked);
     if (match) {
-      // Selecting keeps the namespace for the next visit too.
-      selectNamespace(match.name);
+      // Selecting keeps the namespace for the next visit too. Nobody can
+      // select one that is being deleted.
+      if (match.state !== NamespaceState.deleting) selectNamespace(match.name);
       return;
     }
     showToast(t('common.namespaceNotFound', { namespace: linked }), {
@@ -74,7 +75,7 @@ export function NamespaceLinkSync(): null {
     linked,
     loaded,
     namespace,
-    namespaces,
+    match,
     nodePending,
     selectNamespace,
     showToast,

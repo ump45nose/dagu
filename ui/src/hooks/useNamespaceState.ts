@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import React from 'react';
+import { NamespaceState } from '@/api/v1/schema';
 import type { NamespaceContextValue } from '@/contexts/NamespaceContext';
 import {
   DEFAULT_NAMESPACE_NAME,
@@ -90,7 +91,7 @@ export function useNamespaceState({
         setListing({
           remoteNode,
           listed: true,
-          namespaces: selectableNamespaces(namespacesOf(response.data)),
+          namespaces: namespacesOf(response.data),
           error: null,
         });
       } catch (error) {
@@ -117,7 +118,11 @@ export function useNamespaceState({
   // A sign-out drops the list, so the next user never sees it or its roles.
   if (!canFetch && listing !== null) setListing(null);
   const current = listing?.remoteNode === remoteNode ? listing : null;
-  const namespaces = current?.namespaces ?? NO_NAMESPACES;
+  const listedNamespaces = current?.namespaces ?? NO_NAMESPACES;
+  const namespaces = React.useMemo(
+    () => selectableNamespaces(listedNamespaces),
+    [listedNamespaces]
+  );
   // Until the list answers, the requests address the linked or last
   // selected namespace. Once it does, a namespace the user cannot see gives way
   // to the one selected last, then to the first one.
@@ -139,12 +144,23 @@ export function useNamespaceState({
   return React.useMemo(
     () => ({
       namespaces,
+      deletingNamespaces: listedNamespaces.filter(
+        (item) => item.state === NamespaceState.deleting
+      ),
       loaded: !!current && !current.error,
       error: current?.error ?? null,
       namespace: listed ? selected : '',
       selectNamespace,
       refresh,
     }),
-    [current, listed, namespaces, refresh, selectNamespace, selected]
+    [
+      current,
+      listed,
+      listedNamespaces,
+      namespaces,
+      refresh,
+      selectNamespace,
+      selected,
+    ]
   );
 }

@@ -4,10 +4,13 @@
 import type { ReactNode } from 'react';
 import { useLocation, type Location } from 'react-router-dom';
 import { NotFoundState } from '@/components/PageStates';
-import { useNamespaceLabel, useNamespaces } from '@/contexts/NamespaceContext';
+import {
+  useLinkedNamespace,
+  useNamespaceLabel,
+  useNamespaces,
+} from '@/contexts/NamespaceContext';
 import { useI18n } from '@/i18n/I18nProvider';
 import {
-  findNamespace,
   linkedNamespace,
   namespaceLink,
   namespaceResourceList,
@@ -35,13 +38,14 @@ export function NamespaceLinkGate({
   const { t, ts } = useI18n();
   const linked = linkedNamespace(new URLSearchParams(search))?.trim() ?? '';
   const list = namespaceResourceList(pathname);
+  const match = useLinkedNamespace(pathname, linked);
   // A node that lists no namespaces for the user answers for its default one.
   if (!namespace || !linked || !list) return children;
   // A failed reload keeps the list read before. Without any list, the page
   // waits for it; when it failed, the requests name the linked namespace, and
   // the server answers for one the user cannot see as for a missing one.
   if (namespaces.length === 0 && !loaded) return error ? children : null;
-  if (findNamespace(namespaces, linked)) return children;
+  if (match) return children;
   return (
     <NotFoundState
       title={ts('Namespace not found')}

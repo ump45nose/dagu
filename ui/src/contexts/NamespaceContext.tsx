@@ -11,12 +11,18 @@ import {
 import {
   DEFAULT_NAMESPACE_NAME,
   findNamespace,
+  namespaceResourceList,
   type Namespace,
 } from '@/lib/namespace';
 
 export type NamespaceContextValue = {
   /** The namespaces the user can see and select, the default namespace first. */
   namespaces: Namespace[];
+  /**
+   * The namespaces being deleted that the user can see, if any. Nobody can
+   * select one, but its sandboxes can still be stopped and deleted.
+   */
+  deletingNamespaces?: Namespace[];
   /** Whether the list answers for the selected node. */
   loaded: boolean;
   /** Why the list failed to load. */
@@ -46,6 +52,28 @@ export const NamespaceContext = createContext<NamespaceContextValue>({
 
 export function useNamespaces(): NamespaceContextValue {
   return useContext(NamespaceContext);
+}
+
+/** The namespaces whose sandboxes the user can see, also those being deleted. */
+export function useSandboxNamespaces(): Namespace[] {
+  const { namespaces, deletingNamespaces = [] } = useNamespaces();
+  return [...namespaces, ...deletingNamespaces];
+}
+
+/**
+ * The namespace that a link to the page at pathname names, or undefined when
+ * the page cannot show it. The requests of the page of a sandbox name the
+ * namespace, so it also shows one that is being deleted. Every other page
+ * shows the selected namespace.
+ */
+export function useLinkedNamespace(
+  pathname: string,
+  linked: string
+): Namespace | undefined {
+  const { namespaces } = useNamespaces();
+  const sandboxNamespaces = useSandboxNamespaces();
+  const isSandbox = namespaceResourceList(pathname) === '/sandboxes';
+  return findNamespace(isSandbox ? sandboxNamespaces : namespaces, linked);
 }
 
 /**

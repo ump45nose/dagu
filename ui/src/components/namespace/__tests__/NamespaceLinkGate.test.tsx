@@ -24,6 +24,7 @@ describe('NamespaceLinkGate', () => {
   // A link to a resource of a namespace the user cannot see shows no resource
   // of the same name in the selected namespace, which the user could run.
   it.each([
+    ['a sandbox', '/sandboxes/dev?namespace=weather', '/sandboxes'],
     ['a workflow', '/dags/forecast?namespace=weather', '/dags'],
     ['a run', '/dags/forecast?run=r1&namespace=weather', '/dags'],
     ['a run page', '/dag-runs/forecast/r1?namespace=weather', '/dag-runs'],

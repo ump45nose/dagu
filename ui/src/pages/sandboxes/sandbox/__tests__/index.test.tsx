@@ -822,6 +822,51 @@ describe('SandboxPage', () => {
     }
   );
 
+  it('opens a sandbox while its namespace is being deleted without selecting it', async () => {
+    session.role = UserRole.viewer;
+    const { client } = answer([
+      sandbox('dev', { image: 'img-default' }),
+      sandbox('dev', {
+        namespace: 'research',
+        image: 'img-research',
+        state: SandboxState.running,
+      }),
+    ]);
+    const listing = namespacesAnswer(
+      { local: ['default', 'research'] },
+      { params: { query: { remoteNode: 'local' } } }
+    );
+    listing.data!.namespaces[1]!.state = NamespaceState.deleting;
+    client.GET.mockResolvedValueOnce(listing);
+    client.POST.mockResolvedValue({ response: { status: 204 } });
+    renderApp('/sandboxes/dev?remoteNode=local&namespace=research');
+
+    expect(await screen.findByText('img-research')).toBeVisible();
+    expect(screen.queryByText('img-default')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+    expect(showToast).not.toHaveBeenCalled();
+    expect(localStorage.getItem('dagu-selected-namespace')).not.toBe(
+      'research'
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await userEvent.click(
+      within(
+        screen.getByRole('dialog', { name: 'Stop sandbox dev' })
+      ).getByRole('button', { name: 'Stop' })
+    );
+    expect(client.POST).toHaveBeenCalledWith(
+      '/sandboxes/{namespace}/{name}/stop',
+      {
+        params: {
+          path: { namespace: 'research', name: 'dev' },
+          query: { remoteNode: 'local' },
+        },
+      }
+    );
+  });
+
   // A link to a sandbox selects its namespace, so the list that the page
   // leads back to has that sandbox, and not the one of the same name in the
   // namespace selected before.

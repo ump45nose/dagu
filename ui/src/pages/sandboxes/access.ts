@@ -4,7 +4,10 @@
 import { UserRole, type components } from '@/api/v1/schema';
 import { useAuth, useIsAdmin } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
-import { useNamespaces } from '@/contexts/NamespaceContext';
+import {
+  useNamespaces,
+  useSandboxNamespaces,
+} from '@/contexts/NamespaceContext';
 import { findNamespace } from '@/lib/namespace';
 import { roleAtLeast } from '@/lib/roles';
 
@@ -23,7 +26,7 @@ export type SandboxRights = { stop: boolean; delete: boolean };
 export function useSandboxRights(): (sandbox: Sandbox) => SandboxRights {
   const config = useConfig();
   const { user } = useAuth();
-  const { namespaces } = useNamespaces();
+  const namespaces = useSandboxNamespaces();
   return (sandbox) => {
     if (config.authMode !== 'builtin') {
       return { stop: config.permissions.runDags, delete: true };
