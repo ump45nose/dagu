@@ -165,6 +165,7 @@ export function useBoundedDAGRunDetails({
 
     const request = targetRef.current;
     const promise = (async () => {
+      let aborted = false;
       let shouldContinue = false;
       let shouldRunPending = false;
       let shouldScheduleNextPoll = false;
@@ -174,19 +175,21 @@ export function useBoundedDAGRunDetails({
           signal: controller.signal,
         });
         if (controller.signal.aborted || !mountedRef.current) {
-          return;
+          aborted = true;
+        } else {
+          dataRef.current = next;
+          setData(next);
+          setError(null);
         }
-        dataRef.current = next;
-        setData(next);
-        setError(null);
       } catch (fetchError) {
         if (
           (controller.signal.aborted && isAbortLikeError(fetchError)) ||
           !mountedRef.current
         ) {
-          return;
+          aborted = true;
+        } else {
+          setError(toError(fetchError));
         }
-        setError(toError(fetchError));
       } finally {
         if (controllerRef.current === controller) {
           controllerRef.current = null;
@@ -197,6 +200,7 @@ export function useBoundedDAGRunDetails({
         pendingRef.current = false;
         shouldScheduleNextPoll =
           !shouldRunPending &&
+          !aborted &&
           enabledRef.current &&
           targetRef.current != null &&
           pollIntervalRef.current > 0 &&
@@ -211,6 +215,8 @@ export function useBoundedDAGRunDetails({
       if (!shouldContinue) {
         return;
       }
+      // A target change while this read was in flight queued another read. It
+      // starts once this one has settled, even when this one ended aborted.
       if (shouldRunPending) {
         void runFetch();
         return;

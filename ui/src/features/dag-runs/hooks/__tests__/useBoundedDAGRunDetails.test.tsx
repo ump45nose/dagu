@@ -83,10 +83,12 @@ function createTarget(overrides: Record<string, string> = {}) {
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 describe('useBoundedDAGRunDetails', () => {
@@ -387,5 +389,97 @@ describe('useBoundedDAGRunDetails', () => {
     });
     expect(result.current.error).toBeNull();
     expect(result.current.data).toMatchObject({ dagRunId: 'run-1' });
+  });
+  it('starts the read of a new target once the aborted one has settled', async () => {
+    const first = createDeferred<{ dagRunId: string; name: string }>();
+    const second = createDeferred<{ dagRunId: string; name: string }>();
+    fetchDAGRunDetailsMock
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    const { result, rerender } = renderHook(
+      ({ target }) =>
+        useBoundedDAGRunDetails({
+          target,
+          pollIntervalMs: 2000,
+        }),
+      {
+        initialProps: {
+          target: createTarget(),
+        },
+      }
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(fetchDAGRunDetailsMock).toHaveBeenCalledTimes(1);
+
+    rerender({
+      target: createTarget({ dagRunId: 'run-2' }),
+    });
+
+    await act(async () => {
+      first.reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      await Promise.resolve();
+    });
+
+    expect(fetchDAGRunDetailsMock).toHaveBeenCalledTimes(2);
+    expect(result.current.isLoading).toBe(true);
+
+    await act(async () => {
+      second.resolve({ dagRunId: 'run-2', name: 'billing' });
+      await Promise.resolve();
+    });
+    expect(result.current.data).toMatchObject({ dagRunId: 'run-2' });
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('keeps polling the new target after an aborted read settles', async () => {
+    dagRunSSEState.current = {
+      data: null,
+      error: null,
+      isConnected: false,
+      isConnecting: true,
+      shouldUseFallback: false,
+    };
+    const first = createDeferred<{ dagRunId: string; name: string }>();
+    fetchDAGRunDetailsMock
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue({ dagRunId: 'run-2', name: 'billing', status: Status.Running });
+
+    const { result, rerender } = renderHook(
+      ({ target }) =>
+        useBoundedDAGRunDetails({
+          target,
+          pollIntervalMs: 2000,
+        }),
+      {
+        initialProps: {
+          target: createTarget(),
+        },
+      }
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    rerender({
+      target: createTarget({ dagRunId: 'run-2' }),
+    });
+
+    await act(async () => {
+      first.resolve({ dagRunId: 'run-1', name: 'billing' });
+      await Promise.resolve();
+    });
+
+    expect(fetchDAGRunDetailsMock).toHaveBeenCalledTimes(2);
+    expect(result.current.data).toMatchObject({ dagRunId: 'run-2' });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(fetchDAGRunDetailsMock).toHaveBeenCalledTimes(3);
   });
 });
