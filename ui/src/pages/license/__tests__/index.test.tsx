@@ -1461,6 +1461,11 @@ describe('LicensePage', () => {
       ).toBeVisible();
       await userEvent.click(runs);
       expect(sections()).toEqual(['Health', 'Run status', 'Never sent']);
+      expect(
+        within(dialog).getByText(
+          'Memory and CPU use of steps, and the limits of their sandboxes'
+        )
+      ).toBeVisible();
 
       expect(dialog).toHaveTextContent(
         'Logs, outputs, parameters, environment, commands, DAG YAML, and secret values'

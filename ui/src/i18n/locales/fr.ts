@@ -3131,6 +3131,8 @@ export const baseFrench = {
     'Utilisation du CPU, de la mémoire et du disque, avec une offre payante ou un essai',
   'DAG and step names, run IDs, status, triggers, and times':
     'Noms des DAG et des étapes, ID d’exécution, statut, déclencheurs et heures',
+  'Memory and CPU use of steps, and the limits of their sandboxes':
+    'Utilisation de la mémoire et du CPU par les étapes, et limites de leurs bacs à sable',
   'Queues, next scheduled runs, and workers':
     'Files d’attente, prochaines exécutions planifiées et workers',
   'Error messages of failed steps, up to 2 KB each, with secrets masked':

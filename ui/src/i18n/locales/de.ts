@@ -3090,6 +3090,8 @@ export const baseGerman = {
     'CPU-, Speicher- und Festplattennutzung, mit bezahltem Plan oder Testphase',
   'DAG and step names, run IDs, status, triggers, and times':
     'DAG- und Schrittnamen, Lauf-IDs, Status, Auslöser und Zeiten',
+  'Memory and CPU use of steps, and the limits of their sandboxes':
+    'Speicher- und CPU-Nutzung der Schritte und die Limits ihrer Sandboxes',
   'Queues, next scheduled runs, and workers':
     'Warteschlangen, nächste geplante Läufe und Worker',
   'Error messages of failed steps, up to 2 KB each, with secrets masked':

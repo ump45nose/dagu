@@ -41,6 +41,7 @@ const choices: { level: ReportingLevel; heading: string; fields: string[] }[] =
       heading: 'Run status',
       fields: [
         'DAG and step names, run IDs, status, triggers, and times',
+        'Memory and CPU use of steps, and the limits of their sandboxes',
         'Queues, next scheduled runs, and workers',
       ],
     },

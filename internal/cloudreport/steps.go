@@ -5,6 +5,7 @@ package cloudreport
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"time"
@@ -61,14 +62,30 @@ type stepRun struct {
 	// finished run carries them.
 	Models      []reportedModelUsage `json:"models,omitempty"`
 	NotReported string               `json:"not_reported,omitempty"`
+	// Usage is the memory and CPU the step used, and Limits the limits its
+	// sandbox reached. Only a finished run carries them.
+	Usage  reportedStepUsage `json:"usage,omitzero"`
+	Limits []string          `json:"limits,omitempty"`
+}
+
+// reportedStepUsage is an ir.StepUsage as a report carries it: without the
+// figures that are not known.
+type reportedStepUsage struct {
+	MemoryPeak   int64 `json:"memory_peak,omitempty"`
+	MemoryLimit  int64 `json:"memory_limit,omitempty"`
+	MemoryShared bool  `json:"memory_shared,omitempty"`
+	CPUTimeMs    int64 `json:"cpu_ms,omitempty"`
+	CPULimit     int   `json:"cpu_limit,omitempty"`
+	RunTimeMs    int64 `json:"run_ms,omitempty"`
 }
 
 // runSteps returns the steps of status as a report carries them: the first
 // maxRunSteps named regular steps in run order that fit in maxStepsBytes
 // encoded with the run's handlers, how many named regular steps there are
 // in all, and the handlers. Each step names the steps it waits for by their
-// positions among those returned, and, when usage is set, what it used on
-// models; handlers carry no usage when theirs alone would not fit.
+// positions among those returned, and, when usage is set, what it used. No
+// step or handler carries memory and CPU when they would not fit for all of
+// them, and handlers carry no model usage when theirs alone would not fit.
 func runSteps(status *ir.DAGRunStatus, usage bool) reportedSteps {
 	var nodes []*ir.Node
 	positions := map[string]int{}
@@ -101,8 +118,10 @@ func runSteps(status *ir.DAGRunStatus, usage bool) reportedSteps {
 	if encodedLen(reported) <= maxStepsBytes {
 		return reported
 	}
-	// Handlers are never dropped, so they lose their usage only when it does
-	// not fit even without steps; otherwise steps are dropped below.
+	// Memory and CPU go first, so they never cost a step its place.
+	reported = reported.withoutResources()
+	// Handlers are never dropped, so they lose their model usage only when it
+	// does not fit even without steps; otherwise steps are dropped below.
 	if encodedLen(reported.prefix(0)) > maxStepsBytes {
 		for kind, handler := range reported.Handlers {
 			handler.Models, handler.NotReported = nil, ""
@@ -115,6 +134,21 @@ func runSteps(status *ir.DAGRunStatus, usage bool) reportedSteps {
 		return encodedLen(reported.prefix(i+1)) > maxStepsBytes
 	})
 	return reported.prefix(limit)
+}
+
+// withoutResources leaves out the memory and CPU that the steps and handlers
+// used, and the limits that their sandboxes reached.
+func (reported reportedSteps) withoutResources() reportedSteps {
+	reported.Steps = slices.Clone(reported.Steps)
+	for i := range reported.Steps {
+		reported.Steps[i].Usage, reported.Steps[i].Limits = reportedStepUsage{}, nil
+	}
+	reported.Handlers = maps.Clone(reported.Handlers)
+	for kind, handler := range reported.Handlers {
+		handler.Usage, handler.Limits = reportedStepUsage{}, nil
+		reported.Handlers[kind] = handler
+	}
+	return reported
 }
 
 // prefix keeps the first n steps and the edges between them.
@@ -146,7 +180,7 @@ func runHandlers(status *ir.DAGRunStatus) map[ir.HandlerType]*ir.Node {
 }
 
 // newStepRun is how node ran, its times counted from runStart when timed,
-// and what it used on models when usage is set.
+// and what it used when usage is set.
 func newStepRun(node *ir.Node, runStart time.Time, timed, usage bool) stepRun {
 	run := stepRun{Status: node.Status.String(), Retries: node.RetryCount}
 	if usage && node.ModelUsage != nil {
@@ -154,6 +188,12 @@ func newStepRun(node *ir.Node, runStart time.Time, timed, usage bool) stepRun {
 		if len(node.ModelUsage.NotReported) <= maxProviderBytes {
 			run.NotReported = node.ModelUsage.NotReported
 		}
+	}
+	if usage && node.Usage != nil {
+		run.Usage = reportedStepUsage(*node.Usage)
+	}
+	if usage && node.Sandbox != nil {
+		run.Limits = node.Sandbox.Limits
 	}
 	started, ok := snapshotSecond(node.StartedAt)
 	if !timed || !ok {

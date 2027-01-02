@@ -191,22 +191,25 @@ func TestNewDAGRunEventEmbedsDAGRunSnapshot(t *testing.T) {
 	}
 }
 
-// A final snapshot keeps model usage only where a report reads it: on
-// handlers and the first MaxSnapshotDependencySteps named steps, for the
+// A final snapshot keeps usage only where a report reads it: on handlers and
+// the first MaxSnapshotDependencySteps named steps, for the
 // MaxSnapshotStepModels models with the most tokens, so a run with many
-// steps or models still fits one event line.
-func TestFinalSnapshotBoundsStepModelUsage(t *testing.T) {
+// steps or models still fits one event line. Of a sandbox it keeps only the
+// limits that it reached.
+func TestFinalSnapshotBoundsStepUsage(t *testing.T) {
 	t.Parallel()
 
 	var models []ir.ModelUsage
 	for i := range MaxSnapshotStepModels + 1 {
 		models = append(models, ir.ModelUsage{Provider: "openai", Model: fmt.Sprint("m", i), Calls: 1, InputTokens: int64(i)})
 	}
+	used := &ir.StepUsage{MemoryPeak: 1288490188, MemoryLimit: 4294967296}
+	sandbox := &ir.NodeSandbox{Name: "builds", Image: "alpine", Refused: []string{"example.com:443"}, Limits: []string{"memory"}}
 	status := &ir.DAGRunStatus{Name: "agents", DAGRunID: "run-1", AttemptID: "attempt-1", Status: ir.Succeeded,
-		OnExit: &ir.Node{Step: ir.Step{Name: "onExit"}, ModelUsage: &ir.StepModelUsage{NotReported: "gemini"}}}
+		OnExit: &ir.Node{Step: ir.Step{Name: "onExit"}, ModelUsage: &ir.StepModelUsage{NotReported: "gemini"}, Usage: used, Sandbox: sandbox}}
 	for i := range MaxSnapshotDependencySteps + 1 {
 		status.Nodes = append(status.Nodes, &ir.Node{Step: ir.Step{Name: fmt.Sprint("step-", i)}, Status: ir.NodeSucceeded,
-			ModelUsage: &ir.StepModelUsage{Models: models}})
+			ModelUsage: &ir.StepModelUsage{Models: models}, Usage: used, Sandbox: sandbox})
 	}
 
 	snapshot, err := DAGRunSnapshotFromEvent(NewDAGRunEvent(Source{Service: SourceServiceServer, Instance: "test"},
@@ -221,6 +224,15 @@ func TestFinalSnapshotBoundsStepModelUsage(t *testing.T) {
 	assert.NotNil(t, snapshot.Nodes[MaxSnapshotDependencySteps-1].ModelUsage)
 	assert.Nil(t, snapshot.Nodes[MaxSnapshotDependencySteps].ModelUsage, "a step past the cap keeps none")
 	assert.Equal(t, "gemini", snapshot.OnExit.ModelUsage.NotReported)
+
+	reached := &ir.NodeSandbox{Limits: []string{"memory"}}
+	stored := snapshot.DAGRunStatus()
+	for _, node := range []*ir.Node{stored.Nodes[MaxSnapshotDependencySteps-1], stored.OnExit} {
+		assert.Equal(t, used, node.Usage)
+		assert.Equal(t, reached, node.Sandbox)
+	}
+	assert.Nil(t, stored.Nodes[MaxSnapshotDependencySteps].Usage, "a step past the cap keeps none")
+	assert.Nil(t, stored.Nodes[MaxSnapshotDependencySteps].Sandbox, "a step past the cap keeps none")
 }
 
 func TestDAGRunSnapshotFromEventBackfillsLegacyDAGFile(t *testing.T) {

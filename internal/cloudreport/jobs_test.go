@@ -607,6 +607,36 @@ func TestJobReportFitsDaguConsole(t *testing.T) {
 	assert.Len(t, req.Finished.ModelUsage, maxRunModels)
 }
 
+// A job report that is too large with the memory and CPU of its steps keeps
+// the steps and leaves those figures out.
+func TestJobReportKeepsStepsOverTheirUsage(t *testing.T) {
+	t.Parallel()
+	status := jobStatus(ir.Failed)
+	status.Nodes = nil
+	for i := range 150 {
+		node := &ir.Node{Step: ir.Step{Name: fmt.Sprint("step-", i)}, Status: ir.NodeSucceeded,
+			Usage: &ir.StepUsage{MemoryPeak: 1288490188, MemoryLimit: 4294967296, CPUTimeMs: 304000, CPULimit: 2, RunTimeMs: 190000}}
+		if i < maxRunErrors {
+			// JSON escapes U+0001 as six bytes.
+			node.Status, node.Error = ir.NodeFailed, strings.Repeat("\u0001", 1500)
+		}
+		status.Nodes = append(status.Nodes, node)
+	}
+	r := &jobReporter{reports: &JobReports{Level: config.ReportErrors}, now: time.Now}
+	full := r.finishedRequest(&status)
+	require.NotZero(t, full.Finished.Steps[0].Usage)
+
+	data, err := encodeJob(full)
+
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(data), maxJobReportBytes)
+	var req jobRequest
+	require.NoError(t, json.Unmarshal(data, &req))
+	require.Len(t, req.Finished.Steps, 150)
+	assert.Zero(t, req.Finished.Steps[0].Usage)
+	assert.Len(t, req.Finished.Errors, maxRunErrors)
+}
+
 // Where a job runs is told from its environment: CI systems before
 // Kubernetes, which many CI runners run on, and a link only when it is
 // https.

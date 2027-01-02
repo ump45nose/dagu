@@ -3049,6 +3049,8 @@ export const baseEnglish = {
     'CPU, memory, and disk use, on a paid plan or trial',
   'DAG and step names, run IDs, status, triggers, and times':
     'DAG and step names, run IDs, status, triggers, and times',
+  'Memory and CPU use of steps, and the limits of their sandboxes':
+    'Memory and CPU use of steps, and the limits of their sandboxes',
   'Queues, next scheduled runs, and workers':
     'Queues, next scheduled runs, and workers',
   'Error messages of failed steps, up to 2 KB each, with secrets masked':

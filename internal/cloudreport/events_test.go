@@ -682,6 +682,55 @@ func TestReportRunsModelUsage(t *testing.T) {
 		"cache_write_tokens": 10, "output_tokens": 1}]`, string(runs[0].Handlers["onExit"].Models))
 }
 
+// Each step and handler of a finished run carries the memory and CPU that it
+// used and the limits that its sandbox reached, and nothing else of the
+// sandbox. A figure that is not known is absent, and so is the usage of a step
+// without any figure.
+func TestReportRunsStepUsage(t *testing.T) {
+	t.Parallel()
+
+	dir := newEventDir(t)
+	console := newFakeConsole(t)
+	clock := startEventReporter(t, console, dir, testClockStart)
+	sandbox := func(limits ...string) *ir.NodeSandbox {
+		return &ir.NodeSandbox{Name: "private-name", Image: "registry.internal/private", Digest: "sha256:private",
+			Refused: []string{"private.internal:443"}, AllowedBy: map[string]string{"private.internal:443": "private.internal"},
+			NotSignedIn: []string{"claude"}, Limits: limits}
+	}
+	finished := etlRun(ir.Failed)
+	finished.Nodes = []*ir.Node{
+		{Step: ir.Step{Name: "build"}, Status: ir.NodeFailed, Sandbox: sandbox("memory", "disk"), Usage: &ir.StepUsage{
+			MemoryPeak: 1288490188, MemoryLimit: 4294967296, MemoryShared: true, CPUTimeMs: 304000, CPULimit: 2, RunTimeMs: 190000}},
+		{Step: ir.Step{Name: "not-measured"}, Status: ir.NodeSucceeded, Sandbox: sandbox(),
+			Usage: &ir.StepUsage{MemoryLimit: 4294967296, CPULimit: 2}},
+		{Step: ir.Step{Name: "no-figures"}, Status: ir.NodeSucceeded, Sandbox: sandbox(), Usage: &ir.StepUsage{}},
+		{Step: ir.Step{Name: "on-host"}, Status: ir.NodeSucceeded},
+	}
+	finished.OnExit = &ir.Node{Step: ir.Step{Name: "on_exit"}, Status: ir.NodeSucceeded, Sandbox: sandbox("disk"),
+		Usage: &ir.StepUsage{MemoryPeak: 1048576, RunTimeMs: 1500}}
+	dir.emit(eventstore.TypeDAGRunFailed, finished)
+
+	report, _ := clock.nextReport(console)
+
+	var runs []struct {
+		Steps    json.RawMessage `json:"steps"`
+		Handlers json.RawMessage `json:"handlers"`
+	}
+	require.NoError(t, json.Unmarshal(decodeFinished(t, report).Finished, &runs))
+	require.Len(t, runs, 1)
+	assert.JSONEq(t, `[
+		{"name": "build", "status": "failed",
+			"usage": {"memory_peak": 1288490188, "memory_limit": 4294967296, "memory_shared": true,
+				"cpu_ms": 304000, "cpu_limit": 2, "run_ms": 190000},
+			"limits": ["memory", "disk"]},
+		{"name": "not-measured", "status": "succeeded", "usage": {"memory_limit": 4294967296, "cpu_limit": 2}},
+		{"name": "no-figures", "status": "succeeded"},
+		{"name": "on-host", "status": "succeeded"}
+	]`, string(runs[0].Steps))
+	assert.JSONEq(t, `{"onExit": {"status": "succeeded", "usage": {"memory_peak": 1048576, "run_ms": 1500}, "limits": ["disk"]}}`,
+		string(runs[0].Handlers))
+}
+
 // A finished run and each of its steps carry the models that used the most
 // tokens when they used more models than a report carries.
 func TestFinishedRunCarriesItsMostUsedModels(t *testing.T) {

@@ -172,6 +172,78 @@ func TestHandlerModelUsageStaysInTheStepsBudget(t *testing.T) {
 	assert.NotEmpty(t, reported.Handlers["onExit"].Models, "steps make room for a handler's usage")
 }
 
+// Memory and CPU never cost a step its place, its edges, or its model usage:
+// a run whose steps do not fit with them is reported as if it had none.
+func TestStepUsageGivesWayToSteps(t *testing.T) {
+	t.Parallel()
+
+	// sandboxed is a run of count steps and a handler, which carry what a
+	// sandboxed step records when used is set.
+	sandboxed := func(count, padding int, used bool) *ir.DAGRunStatus {
+		status := run("etl", "run-1", ir.Succeeded)
+		node := func(name string, depends ...string) *ir.Node {
+			node := &ir.Node{Step: ir.Step{Name: name, Depends: depends}, Status: ir.NodeSucceeded,
+				ModelUsage: &ir.StepModelUsage{NotReported: "gemini"}}
+			if used {
+				node.Usage = &ir.StepUsage{MemoryPeak: 1288490188, MemoryLimit: 4294967296, MemoryShared: true,
+					CPUTimeMs: 304000, CPULimit: 2, RunTimeMs: 190000}
+				node.Sandbox = &ir.NodeSandbox{Limits: []string{"memory"}}
+			}
+			return node
+		}
+		name := func(i int) string { return fmt.Sprintf("step-%03d%s", i, strings.Repeat("x", padding)) }
+		status.Nodes = append(status.Nodes, node(name(0)))
+		for i := 1; i < count; i++ {
+			status.Nodes = append(status.Nodes, node(name(i), name(i-1)))
+		}
+		status.OnExit = node("onExit")
+		return status
+	}
+
+	for _, tc := range []struct {
+		name           string
+		count, padding int
+		fits           bool
+	}{
+		{name: "every step fits with its usage", count: 100, fits: true},
+		{name: "every step fits without it", count: maxRunSteps},
+		{name: "not every step fits without it", count: maxRunSteps, padding: maxStepNameBytes / 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			with := runSteps(sandboxed(tc.count, tc.padding, true), true)
+
+			without := runSteps(sandboxed(tc.count, tc.padding, false), true)
+			assert.LessOrEqual(t, encodedLen(with), maxStepsBytes)
+			if tc.fits {
+				assert.Equal(t, without, with.withoutResources())
+				assert.NotZero(t, with.Steps[tc.count-1].Usage)
+				assert.NotZero(t, with.Handlers["onExit"].Usage)
+				return
+			}
+			assert.Equal(t, without, with)
+		})
+	}
+}
+
+// A run in progress carries no usage.
+func TestRunInProgressCarriesNoUsage(t *testing.T) {
+	t.Parallel()
+
+	status := run("etl", "run-1", ir.Running)
+	status.Nodes = []*ir.Node{{Step: ir.Step{Name: "build"}, Status: ir.NodeSucceeded,
+		Usage: &ir.StepUsage{MemoryPeak: 1288490188}, Sandbox: &ir.NodeSandbox{Limits: []string{"memory"}}}}
+	reader := runStepReader(&fakeRuns{statuses: map[string]*ir.DAGRunStatus{status.DAGRunID: status}})
+
+	entries := reader.entries(t.Context(), []activeRun{newActiveRun(status)}, testClockStart)
+
+	require.Len(t, entries, 1)
+	data, err := json.Marshal(entries[0].Steps)
+	require.NoError(t, err)
+	assert.JSONEq(t, `[{"name": "build", "status": "succeeded"}]`, string(data))
+}
+
 // A run's handlers are reported apart from its steps, by kind.
 func TestHandlersAreReportedByKind(t *testing.T) {
 	t.Parallel()

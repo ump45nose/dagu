@@ -165,7 +165,7 @@ were lost from.
 | Level | Fields | When |
 | --- | --- | --- |
 | `health` | Dagu version, OS, architecture, process start time, service counts (schedulers holding the scheduler lock, and registered coordinators), the scheduler's last tick and whether it is paused, the remote access level and whether remote approvals are on, and, on a paid plan or trial, the latest sample of the machine's resources, or its container's when that has limits: logical CPUs and the CPU limit, average and peak CPU use since the last accepted report, load averages, memory use, and the use of the disks that hold the data and log directories, with their inodes. Also, on a paid plan or trial, how many distributed workers send heartbeats | Every report |
-| `runs` | The `health` fields, plus the status of each top-level DAG run that finishes, with its failed step names (up to 50) and how it was triggered, and the list of runs queued, running, or waiting. Each run is sent as its DAG name, run ID, attempt ID, status, trigger, and queued, started, and finished times, with up to 200 of its steps, each as its name, status, start and finish times, and retry count. Also each scheduled DAG: its name, its next run, and its latest start-schedule slot that came due with what the scheduler did with it (dispatched, skipped as running, queued, done, succeeded, or overlapping, failed, planned, or missed while no scheduler ran). Also each queue that holds queued or running runs: its name, how many runs are waiting and how many are running, on the server and on distributed workers, how many may run at once, when the next run in line was queued, and why it cannot start when it waits for a worker. Also, on a paid plan or trial, each distributed worker: its ID, host, labels, pollers, last heartbeat, and the latest sample of its machine. From protocol 4, each run, scheduled DAG, and queue not defined in `config.yaml` also names its [namespace](#namespaces): its ID, name, and display name, and its Dagu Cloud project's ID when bound | Each finished run once, at most 500 and 512 KiB of them per report; the runs in progress with every report, at most 200 of them and a count of all; within 5 seconds of a failed, aborted, or rejected run or a change to the runs in progress. The scheduled DAGs with every report from the process that reports the runs, those whose slot did not run first, at most 500 and 128 KiB of them and a count of all. The queues with every report, read at most once a minute, those whose next run waits for a worker first, then those with room whose next run has not started, then full ones, then those with nothing queued, at most 256 of them and a count of all. The workers with every report, by ID, at most 256 and 64 KiB of them and a count of all |
+| `runs` | The `health` fields, plus the status of each top-level DAG run that finishes, with its failed step names (up to 50) and how it was triggered, and the list of runs queued, running, or waiting. Each run is sent as its DAG name, run ID, attempt ID, status, trigger, and queued, started, and finished times, with up to 200 of its steps, each as its name, status, start and finish times, and retry count. Each step and handler of a finished run also carries, where Dagu knows them, the memory and CPU time it used, the memory and CPUs its sandbox could use, whether other steps shared that memory, how long its commands ran, and which limits its sandbox reached. Also each scheduled DAG: its name, its next run, and its latest start-schedule slot that came due with what the scheduler did with it (dispatched, skipped as running, queued, done, succeeded, or overlapping, failed, planned, or missed while no scheduler ran). Also each queue that holds queued or running runs: its name, how many runs are waiting and how many are running, on the server and on distributed workers, how many may run at once, when the next run in line was queued, and why it cannot start when it waits for a worker. Also, on a paid plan or trial, each distributed worker: its ID, host, labels, pollers, last heartbeat, and the latest sample of its machine. From protocol 4, each run, scheduled DAG, and queue not defined in `config.yaml` also names its [namespace](#namespaces): its ID, name, and display name, and its Dagu Cloud project's ID when bound | Each finished run once, at most 500 and 512 KiB of them per report; the runs in progress with every report, at most 200 of them and a count of all; within 5 seconds of a failed, aborted, or rejected run or a change to the runs in progress. The scheduled DAGs with every report from the process that reports the runs, those whose slot did not run first, at most 500 and 128 KiB of them and a count of all. The queues with every report, read at most once a minute, those whose next run waits for a worker first, then those with room whose next run has not started, then full ones, then those with nothing queued, at most 256 of them and a count of all. The workers with every report, by ID, at most 256 and 64 KiB of them and a count of all |
 | `errors` | The `runs` fields, plus why each finished run failed: the error messages of its failed steps and handlers, at most 5, or the run's own error when no step has one. Each is sent without terminal escapes, at most 2048 bytes from its end. A command step's error ends with the last 1 KiB of its stderr; the values of workflow secrets are masked in it as in logs. Text in the format of a GitHub, AWS, or Slack token is masked too | With the finished run it belongs to |
 
 A run is reported unless its event has no valid status snapshot, or it names
@@ -192,7 +192,7 @@ messages chooses `runs`.
 | --- | --- |
 | unset or `off` (default) | Nothing beyond the license check-in, except one report that says so, carrying only what identifies the server, when the level becomes `off` after a report at `health`, `runs`, or `errors` |
 | `health` | Dagu version, OS, architecture, start time, which services run, and whether the scheduler ticks or is paused |
-| `runs` | Also the status of finished runs and the runs in progress: DAG names, run IDs, status, triggers, times, failed step names; each scheduled DAG's next run and whether its latest scheduled run started; and each queue's name, its waiting and running runs, and whether its next run waits for a worker |
+| `runs` | Also the status of finished runs and the runs in progress: DAG names, run IDs, status, triggers, times, failed step names; the memory and CPU that the steps of finished runs used, and the limits of their sandboxes; each scheduled DAG's next run and whether its latest scheduled run started; and each queue's name, its waiting and running runs, and whether its next run waits for a worker |
 | `errors` | Also the error messages of failed steps, cut to their end |
 
 - **Upgrading changes nothing.** A server licensed before reporting existed
@@ -299,7 +299,11 @@ activation's heartbeat secret goes in `Authorization: Bearer <heartbeat_secret>`
                              "finished_at": "2026-10-10T01:02:00Z", "retries": 1,
                              "models": [{ "provider": "anthropic", "model": "claude-sonnet-5-5",
                                           "calls": 3, "input_tokens": 1200,
-                                          "cached_input_tokens": 800, "output_tokens": 300 }] },
+                                          "cached_input_tokens": 800, "output_tokens": 300 }],
+                             "usage": { "memory_peak": 4294967296, "memory_limit": 4294967296,
+                                        "memory_shared": true, "cpu_ms": 91000,
+                                        "cpu_limit": 2, "run_ms": 58000 },
+                             "limits": ["memory"] },
                            { "name": "notify", "status": "failed", "retries": 0,
                              "not_reported": "gemini" }],
                  "steps_total": 3,
@@ -394,6 +398,25 @@ sign-in that exports none, or one in a container. A sub-run's tool that was
 not reported is named on its parent step too. A run in progress carries
 neither. Handlers drop both only when the handlers alone would not fit in
 32 KiB with them; otherwise the run carries fewer steps.
+
+Each step and handler of a finished run also carries `usage`, the memory and
+CPU of its latest attempt, and `limits`, which names the limits that its
+sandbox reached, `memory` or `disk`. In `usage`:
+
+- `memory_peak` is the most memory that the step used at once, in bytes.
+  `memory_shared` is `true` when it also counts other steps, which ran in the
+  same sandbox meanwhile.
+- `cpu_ms` is the CPU time that the step took, and `run_ms` how long its
+  commands ran, in milliseconds. The first divided by the second is the number
+  of CPUs in use on average.
+- `memory_limit`, in bytes, and `cpu_limit` are the memory and the number of
+  CPUs of its sandbox.
+
+A figure that is not known is left out, never sent as 0, and a step without
+any has no `usage`. Nothing else of a sandbox is sent, such as its name, its
+image, or a destination. A run in progress carries neither field. When the
+steps and handlers of a run do not fit in 32 KiB with both, none of them
+carries either, so these figures never cost a step its place.
 
 `cursor`, at most 4096 bytes, identifies the position after `finished`; it
 comes with every `finished`, which is empty when the cursor moves only past

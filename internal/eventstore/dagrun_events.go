@@ -25,7 +25,7 @@ const (
 	// consumer can then limit how often these runs wake a stream.
 	ServiceDAGDataKey = "service_dag"
 	// MaxSnapshotDependencySteps caps the number of named regular steps whose
-	// dependency edges and model usage a terminal snapshot retains.
+	// dependency edges and usage a terminal snapshot retains.
 	MaxSnapshotDependencySteps = 200
 	// MaxSnapshotStepModels caps the models whose usage a terminal snapshot
 	// retains per step: those that used the most tokens.
@@ -87,6 +87,11 @@ type DAGRunNodeSnapshot struct {
 	// sources, and the tool whose usage could not be read. Only a final
 	// snapshot holds it.
 	ModelUsage *ir.StepModelUsage `json:"model_usage,omitempty"`
+	// Usage is the memory and CPU that the step's latest attempt used, and
+	// Sandbox holds only the limits that its sandbox reached. Only a final
+	// snapshot holds them.
+	Usage   *ir.StepUsage   `json:"usage,omitempty"`
+	Sandbox *ir.NodeSandbox `json:"sandbox,omitempty"`
 }
 
 func newDAGRunNodeSnapshot(node *ir.Node) *DAGRunNodeSnapshot {
@@ -111,6 +116,23 @@ func newDAGRunNodeSnapshot(node *ir.Node) *DAGRunNodeSnapshot {
 		ConnectionCause:   slices.Clone(node.ConnectionCause),
 		MCPConnections:    failedMCPConnections(node.MCPConnections),
 	}
+}
+
+// addUsage adds what only a final snapshot holds of node: what it used, and
+// the limits that its sandbox reached.
+func (s *DAGRunNodeSnapshot) addUsage(node *ir.Node) {
+	s.ModelUsage = stepModelUsage(node.ModelUsage)
+	s.Usage = cloneStepUsage(node.Usage)
+	if node.Sandbox != nil && len(node.Sandbox.Limits) > 0 {
+		s.Sandbox = &ir.NodeSandbox{Limits: slices.Clone(node.Sandbox.Limits)}
+	}
+}
+
+func cloneStepUsage(usage *ir.StepUsage) *ir.StepUsage {
+	if usage == nil {
+		return nil
+	}
+	return new(*usage)
 }
 
 // failedMCPConnections returns the part of conns that a run event carries:
@@ -156,6 +178,8 @@ func (s *DAGRunNodeSnapshot) Node() *ir.Node {
 		ConnectionCause:   slices.Clone(s.ConnectionCause),
 		MCPConnections:    slices.Clone(s.MCPConnections),
 		ModelUsage:        ir.CloneStepModelUsage(s.ModelUsage),
+		Usage:             cloneStepUsage(s.Usage),
+		Sandbox:           s.Sandbox.Clone(),
 	}
 }
 
@@ -234,8 +258,8 @@ func (s *DAGRunStatusSnapshot) Validate() error {
 }
 
 // newDAGRunStatusSnapshot returns the snapshot of status. A final snapshot,
-// the one that ends a top-level run, also holds the model usage of the run
-// and of its handlers, and the dependencies and model usage of its first
+// the one that ends a top-level run, also holds the model usage of the run,
+// the usage of its handlers, and the dependencies and usage of its first
 // MaxSnapshotDependencySteps named regular steps.
 func newDAGRunStatusSnapshot(status *ir.DAGRunStatus, dagFile string, final bool) *DAGRunStatusSnapshot {
 	if status == nil {
@@ -244,7 +268,7 @@ func newDAGRunStatusSnapshot(status *ir.DAGRunStatus, dagFile string, final bool
 	handlerSnapshot := func(node *ir.Node) *DAGRunNodeSnapshot {
 		snapshot := newDAGRunNodeSnapshot(node)
 		if final && snapshot != nil {
-			snapshot.ModelUsage = stepModelUsage(node.ModelUsage)
+			snapshot.addUsage(node)
 		}
 		return snapshot
 	}
@@ -262,7 +286,7 @@ func newDAGRunStatusSnapshot(status *ir.DAGRunStatus, dagFile string, final bool
 			continue
 		}
 		if final && snapshot.StepName != "" && len(sources) < MaxSnapshotDependencySteps {
-			snapshot.ModelUsage = stepModelUsage(node.ModelUsage)
+			snapshot.addUsage(node)
 			positions[snapshot.StepName] = len(sources)
 			sources = append(sources, dependencySource{step: &node.Step, index: len(nodes)})
 		}

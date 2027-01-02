@@ -3073,6 +3073,8 @@ export const baseJapanese = {
     'CPU、メモリ、ディスクの使用量（有料プランまたはトライアル）',
   'DAG and step names, run IDs, status, triggers, and times':
     'DAG 名とステップ名、実行 ID、ステータス、トリガー、時刻',
+  'Memory and CPU use of steps, and the limits of their sandboxes':
+    'ステップのメモリと CPU の使用量、サンドボックスの上限',
   'Queues, next scheduled runs, and workers':
     'キュー、次回の予定実行、ワーカー',
   'Error messages of failed steps, up to 2 KB each, with secrets masked':

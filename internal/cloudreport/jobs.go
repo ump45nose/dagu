@@ -542,8 +542,8 @@ func (r *jobReporter) retryAfter(header string) time.Duration {
 }
 
 // encodeJob encodes req within maxJobReportBytes, leaving out what matters
-// least while it does not fit: the steps, then the error messages, then
-// the failed step names past the first.
+// least while it does not fit: the memory and CPU of the steps, then the
+// steps, then the error messages, then the failed step names past the first.
 func encodeJob(req *jobRequest) ([]byte, error) {
 	data, err := json.Marshal(req)
 	if err != nil || len(data) <= maxJobReportBytes {
@@ -551,6 +551,13 @@ func encodeJob(req *jobRequest) ([]byte, error) {
 	}
 	shrunk := *req
 	trims := []func(){
+		func() {
+			if shrunk.Finished != nil {
+				finished := *shrunk.Finished
+				finished.reportedSteps = finished.withoutResources()
+				shrunk.Finished = &finished
+			}
+		},
 		func() {
 			if shrunk.Active != nil {
 				active := *shrunk.Active

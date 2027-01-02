@@ -2970,6 +2970,8 @@ export const baseChinese = {
     'CPU、内存和磁盘使用量（付费计划或试用）',
   'DAG and step names, run IDs, status, triggers, and times':
     'DAG 和步骤名称、运行 ID、状态、触发方式和时间',
+  'Memory and CPU use of steps, and the limits of their sandboxes':
+    '步骤的内存和 CPU 使用量，以及沙箱的上限',
   'Queues, next scheduled runs, and workers': '队列、下次计划运行和工作节点',
   'Error messages of failed steps, up to 2 KB each, with secrets masked':
     '失败步骤的错误消息，每条最多 2 KB，密钥已遮蔽',
