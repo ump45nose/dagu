@@ -219,7 +219,7 @@ func (s *server) run(conn net.Conn, r *wire.Reader, start wire.Start) {
 		}
 	})
 
-	status := <-sess.proc.exited
+	exit := <-sess.proc.exited
 	// The output ends when each process that holds it closed it. Past
 	// drainDelay, a process that left the group no longer holds it: each
 	// output sends what it holds then, and ends.
@@ -240,19 +240,21 @@ func (s *server) run(conn net.Conn, r *wire.Reader, start wire.Start) {
 	services.close()
 	s.listeners.remove(listener)
 	notes.Wait()
+	usage := wire.Usage{CPUTime: exit.cpu, RunTime: exit.ran}
 	if sess.limits != nil {
-		for _, m := range s.limits.finish(sess.limits) {
+		for _, m := range s.limits.finish(sess.limits, exit, &usage) {
 			_ = w.Write(m)
 		}
 	}
 	// Init killed the rest of the process group of a setup as it reaped
 	// the setup, so the next setup can run.
 	if turn != nil {
-		if err := turn.end(status.Exited() && status.ExitStatus() == 0); err != nil {
+		if err := turn.end(exit.status.Exited() && exit.status.ExitStatus() == 0); err != nil {
 			_ = w.Write(wire.SetupNotRecorded{Reason: err.Error()})
 		}
 	}
-	_ = w.Write(exitOf(status))
+	_ = w.Write(usage)
+	_ = w.Write(exitOf(exit.status))
 }
 
 // start starts the command of req, with its shares, excluded and hidden

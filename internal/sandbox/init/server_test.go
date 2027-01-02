@@ -133,6 +133,25 @@ func TestRun(t *testing.T) {
 	assert.Equal(t, "err\n", stderr.String())
 }
 
+// TestUsage checks that a command tells how long it ran, and the CPU time of
+// its processes: those that the command waited for, and not those of a
+// command before it.
+func TestUsage(t *testing.T) {
+	used := func(script string) guest.Usage {
+		cmd := command(t, context.Background(), "sh", "-c", script)
+		var usage guest.Usage
+		cmd.Used = func(u guest.Usage) { usage = u }
+		require.NoError(t, cmd.Run())
+		return usage
+	}
+	busy := used(`sh -c 'i=0; while [ "$i" -lt 300000 ]; do i=$((i + 1)); done'; true`)
+	assert.Greater(t, busy.CPUTime, 20*time.Millisecond)
+	assert.GreaterOrEqual(t, busy.RunTime, busy.CPUTime/2)
+	idle := used("sleep 0.3")
+	assert.GreaterOrEqual(t, idle.RunTime, 300*time.Millisecond)
+	assert.Less(t, idle.CPUTime, busy.CPUTime)
+}
+
 // TestServices checks that a program reaches a service of its command at the
 // port of the host on 127.0.0.1, only while the command runs, and that a port
 // that is taken in the sandbox fails the start.

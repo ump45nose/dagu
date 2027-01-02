@@ -809,6 +809,16 @@ func toNode(node *ir.Node) api.Node {
 			NotSignedIn: ptrOf(sb.NotSignedIn),
 		}
 	}
+	if usage := node.Usage; usage != nil {
+		result.Usage = &api.StepUsage{
+			MemoryPeak:   ptrOf(usage.MemoryPeak),
+			MemoryLimit:  ptrOf(usage.MemoryLimit),
+			MemoryShared: ptrOf(usage.MemoryShared),
+			CpuTimeMs:    ptrOf(usage.CPUTimeMs),
+			CpuLimit:     ptrOf(usage.CPULimit),
+			RunTimeMs:    ptrOf(usage.RunTimeMs),
+		}
+	}
 	if node.Build != nil {
 		result.Build = &api.BuildExecution{
 			Decision:           api.BuildExecutionDecision(node.Build.Decision),

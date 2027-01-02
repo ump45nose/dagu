@@ -622,3 +622,4 @@ func (m *fakeMachine) Restored() bool                    { return false }
 func (m *fakeMachine) Discarded() error                  { return nil }
 func (m *fakeMachine) FullDisk(time.Time) (string, bool) { return "", false }
 func (m *fakeMachine) Scratch() int64                    { return m.scratch }
+func (m *fakeMachine) MeasureMemory() func() int64       { return func() int64 { return 0 } }

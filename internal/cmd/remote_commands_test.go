@@ -64,6 +64,14 @@ func TestToExecStatus_MapsRemoteFieldsExplicitly(t *testing.T) {
 					Reason: "dial tcp: lookup db.example.com: no such host",
 					Since:  "2026-04-02T00:00:01Z",
 				},
+				Usage: &api.StepUsage{
+					MemoryPeak:   new(int64(3 << 30)),
+					MemoryLimit:  new(int64(4 << 30)),
+					MemoryShared: new(true),
+					CpuTimeMs:    new(int64(1500)),
+					CpuLimit:     new(2),
+					RunTimeMs:    new(int64(1000)),
+				},
 			},
 		},
 	}
@@ -85,6 +93,9 @@ func TestToExecStatus_MapsRemoteFieldsExplicitly(t *testing.T) {
 		Reason: "dial tcp: lookup db.example.com: no such host",
 		Since:  "2026-04-02T00:00:01Z",
 	}, status.Nodes[0].WaitingFor)
+	assert.Equal(t, &ir.StepUsage{
+		MemoryPeak: 3 << 30, MemoryLimit: 4 << 30, MemoryShared: true, CPUTimeMs: 1500, CPULimit: 2, RunTimeMs: 1000,
+	}, status.Nodes[0].Usage)
 }
 
 // The status tree of a remote run names the hold of a step as a local one does.

@@ -72,6 +72,8 @@ type Sandbox struct {
 	// image and digest name the image that the sandbox was made from.
 	image  string
 	digest digest.Digest
+	cpus   int
+	memory int64
 	log    io.Writer
 	// mu guards ends, which end the commands of the step at Close.
 	mu   sync.Mutex
@@ -198,7 +200,10 @@ func askLease(ctx context.Context, conn net.Conn, ask ownerwire.Request, log io.
 				_ = conn.Close()
 				return nil, ctx.Err()
 			}
-			return &Sandbox{lease: conn, id: rep.Ready.Lease, env: rep.Ready.Env, image: rep.Ready.Image, digest: rep.Ready.Digest}, nil
+			return &Sandbox{
+				lease: conn, id: rep.Ready.Lease, env: rep.Ready.Env, image: rep.Ready.Image, digest: rep.Ready.Digest,
+				cpus: rep.Ready.CPUs, memory: rep.Ready.Memory,
+			}, nil
 		case rep.Retired:
 			_ = conn.Close()
 			return nil, errRetired
@@ -232,6 +237,12 @@ func (s *Sandbox) Env() []string {
 // was made from.
 func (s *Sandbox) Image() (string, digest.Digest) {
 	return s.image, s.digest
+}
+
+// Size returns the number of CPUs and the bytes of memory that the sandbox
+// has.
+func (s *Sandbox) Size() (cpus int, memory int64) {
+	return s.cpus, s.memory
 }
 
 // Share is a folder or a file of the host that a command sees.

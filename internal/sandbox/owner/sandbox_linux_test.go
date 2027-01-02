@@ -47,6 +47,9 @@ var (
 	// share after the share ended, as gVisor keeps the files that it opened
 	// on the host.
 	keepsEndedShares = true
+	// sharesMemory is true: the memory of a command is that of the whole
+	// sandbox.
+	sharesMemory = true
 )
 
 // awaitLimitEnd waits until the processes of the sandbox in dir, which ends

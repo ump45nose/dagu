@@ -395,6 +395,7 @@ Each entry of `steps` has these fields:
 | `foreachUri` | string | Only for a `foreach` step: the URI of its [items](#foreach-items) |
 | `hold` | object | Only for a step that a person [holds](118-step-hold.md): the time `at`, and the person in `by` when known. The status becomes `on_hold` once the run reaches the step. |
 | `waitingFor` | object | Only for a running step that waits for the internet, a service or a file: [what it waits for](119-wait-for.md#what-a-person-sees), and why the last check failed |
+| `usage` | object | Only for a [sandboxed](117-sandbox.md) step: the [memory and CPU](117-sandbox.md#use-of-memory-and-cpu) that it used, and those of its sandbox |
 | `humanTask`, `approval`, `chat` | object | Only for a step that [waits for a person](#steps-that-wait-for-a-person) |
 
 ### Steps that wait for a person

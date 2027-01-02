@@ -35,9 +35,10 @@ const (
 	// run. When files in memory leave the commands less, no kill frees it,
 	// and the sandbox ends.
 	runFloor = 8 << 20
-	// diskInterval is how often init measures the disk while a command
-	// runs. A measure is a statfs.
-	diskInterval = 100 * time.Millisecond
+	// measureInterval is how often init measures the disk and the memory of
+	// each command while one runs. A measure is a statfs, and the read of a
+	// file for each command.
+	measureInterval = 100 * time.Millisecond
 	// fullMargin is the space left on the disk below which the disk counts
 	// as full: a write that needs more fails as on a full disk.
 	fullMargin = 1 << 20
@@ -48,7 +49,7 @@ const (
 // the sandbox is that of the VM: when the commands run out of it, the kernel
 // kills a process, and the cgroup of each command counts the kills of its
 // processes. The disk of the sandbox is that of the VM, which init measures
-// while a command runs.
+// while a command runs. The cgroup of a command also tells what it used.
 type limits struct {
 	// disk is the folder of the disk.
 	disk int
@@ -70,8 +71,7 @@ type limits struct {
 	running map[*commandWatch]struct{}
 	// left are the cgroups that processes held when their command ended.
 	left []string
-	// stopWatch ends the measures of the disk, which run while a command
-	// runs.
+	// stopWatch ends the measures, which run while a command runs.
 	stopWatch chan struct{}
 	// fullAt is when the disk was last found full.
 	fullAt time.Time
@@ -83,6 +83,10 @@ type commandWatch struct {
 	// fd is the cgroup of the command, open until the command started in it.
 	fd      int
 	started time.Time
+	// memory is the most memory that the command was measured to hold, in
+	// bytes, without what the kernel can take back, and cache the most of
+	// that. The mu of limits guards them.
+	memory, cache int64
 }
 
 // newLimits makes the cgroup of the commands, and returns the watch of the
@@ -140,7 +144,7 @@ func (l *limits) begin() (*commandWatch, error) {
 	c := &commandWatch{group: group, fd: fd, started: time.Now()}
 	if len(l.running) == 0 {
 		l.stopWatch = make(chan struct{})
-		go l.watchDisk(l.stopWatch)
+		go l.watch(l.stopWatch)
 	}
 	l.running[c] = struct{}{}
 	return c, nil
@@ -156,8 +160,9 @@ func (c *commandWatch) launched() {
 // reached, once the command ended. A command whose process the kernel
 // killed as files in memory came to hold the memory returns once the host
 // began to end the sandbox for it, and hears from the host only of the end,
-// before it hears how it ended.
-func (l *limits) finish(c *commandWatch) []wire.Message {
+// before it hears how it ended. It sets in usage what the cgroup of the
+// command, which ended as exit tells, knows of its use.
+func (l *limits) finish(c *commandWatch, exit procExit, usage *wire.Usage) []wire.Message {
 	l.measureDisk()
 	killed, err := oomKills(c.group)
 	if err != nil {
@@ -173,6 +178,9 @@ func (l *limits) finish(c *commandWatch) []wire.Message {
 	if !l.fullAt.Before(c.started) {
 		reports = append(reports, wire.DiskFull{})
 	}
+	if err := c.use(exit, usage); err != nil {
+		log.Printf("limits: measure what the command used: %v", err)
+	}
 	l.drop(c)
 	return reports
 }
@@ -185,7 +193,7 @@ func (l *limits) abandon(c *commandWatch) {
 }
 
 // drop forgets c, and removes the cgroups that no process holds any more.
-// It ends the measures of the disk with the last command.
+// It ends the measures with the last command.
 func (l *limits) drop(c *commandWatch) {
 	delete(l.running, c)
 	if len(l.running) == 0 {
@@ -267,9 +275,9 @@ func (l *limits) stuck() bool {
 	return true
 }
 
-// watchDisk measures the disk until stop closes.
-func (l *limits) watchDisk(stop <-chan struct{}) {
-	ticker := time.NewTicker(diskInterval)
+// watch measures the disk and the memory of the commands until stop closes.
+func (l *limits) watch(stop <-chan struct{}) {
+	ticker := time.NewTicker(measureInterval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -277,8 +285,71 @@ func (l *limits) watchDisk(stop <-chan struct{}) {
 			return
 		case <-ticker.C:
 			l.measureDisk()
+			l.measureMemory()
 		}
 	}
+}
+
+// measureMemory measures the memory of each command that runs.
+func (l *limits) measureMemory() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for c := range l.running {
+		if err := c.measureMemory(); err != nil {
+			log.Printf("limits: measure the memory of a command: %v", err)
+		}
+	}
+}
+
+// measureMemory measures what the command holds of the memory now: the
+// memory of its processes, its files in memory, and that of the kernel for
+// them. The pages of files on a disk, and the names of files, are a cache,
+// which the kernel takes back when a program needs the memory.
+func (c *commandWatch) measureMemory() error {
+	stat, err := os.ReadFile(path.Join(c.group, "memory.stat"))
+	if err != nil {
+		return err
+	}
+	var n [5]int64
+	for i, key := range []string{"anon", "shmem", "kernel", "file", "slab_reclaimable"} {
+		if n[i], err = field(stat, key); err != nil {
+			return fmt.Errorf("memory.stat: %w", err)
+		}
+	}
+	anon, shmem, kernel, file, names := n[0], n[1], n[2], n[3], n[4]
+	c.memory = max(c.memory, anon+shmem+kernel-names)
+	// The kernel counts files in memory as files too.
+	c.cache = max(c.cache, file-shmem+names)
+	return nil
+}
+
+// use sets in usage the CPU time of every process that ran in the cgroup of
+// the command, which ended as exit tells, and the most memory that the
+// command held.
+func (c *commandWatch) use(exit procExit, usage *wire.Usage) error {
+	cpu, err := readField(path.Join(c.group, "cpu.stat"), "usage_usec")
+	if err != nil {
+		return err
+	}
+	usage.CPUTime = time.Duration(cpu) * time.Microsecond
+	if err := c.measureMemory(); err != nil {
+		return err
+	}
+	content, err := os.ReadFile(path.Join(c.group, "memory.peak"))
+	if err != nil {
+		return err
+	}
+	peak, err := strconv.ParseInt(string(bytes.TrimSpace(content)), 10, 64)
+	if err != nil {
+		return err
+	}
+	// The measures miss what the command held for a moment only. The peaks
+	// of the kernel miss nothing, but count cache: that of the largest
+	// process counts the files that it mapped, and at least the memory of
+	// init, which forked it, and that of the cgroup counts each file. The
+	// smaller one is closer to what the command held.
+	usage.MemoryPeak = max(c.memory, min(exit.resident, peak-c.cache))
+	return nil
 }
 
 // measureDisk records when the disk is full.

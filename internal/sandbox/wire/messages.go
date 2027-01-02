@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -52,6 +53,7 @@ const (
 	typeSetupNotRecorded
 	typeForget
 	typeForgot
+	typeUsage
 )
 
 type decoder struct {
@@ -90,6 +92,7 @@ var fromInit = map[msgType]decoder{
 	typeSetupDone:        {"SetupDone", 0, func([]byte) (Message, error) { return SetupDone{}, nil }},
 	typeSetupNotRecorded: {"SetupNotRecorded", maxText, decodeSetupNotRecorded},
 	typeForgot:           {"Forgot", maxForget, decodeForgot},
+	typeUsage:            {"Usage", usageSize, decodeUsage},
 }
 
 // controlFromHost are the messages that the host sends on the control stream.
@@ -348,6 +351,24 @@ type Refused struct {
 type Exit struct {
 	Code   int
 	Signal int
+}
+
+// Usage tells the host what the command and its processes used until the
+// command ended. It comes once, before Exit. A figure that is not known is
+// zero.
+type Usage struct {
+	// CPUTime is the CPU time that they took. In gVisor, it leaves out a
+	// process that no other process of the command waited for.
+	CPUTime time.Duration
+	// RunTime is how long the command ran.
+	RunTime time.Duration
+	// MemoryPeak is the most memory that they held at once, in bytes, without
+	// what the kernel can take back. Init gives it in the VM on a Mac. In
+	// gVisor, the owner of the sandbox gives the memory of the whole sandbox.
+	MemoryPeak int64
+	// MemoryShared is true when MemoryPeak also counts commands of other
+	// steps, which ran meanwhile. Only the owner sets it.
+	MemoryShared bool
 }
 
 // Limit tells the client of a command that the sandbox reached a limit
@@ -1033,6 +1054,42 @@ func decodeExit(p []byte) (Message, error) {
 		return nil, fmt.Errorf("killed by signal %d with exit code %d", m.Signal, m.Code)
 	}
 	return m, nil
+}
+
+// usageSize is the length of the payload of Usage: its times in nanoseconds
+// and its memory, in eight bytes each, and a byte of 1 when MemoryShared.
+const usageSize = 3*8 + 1
+
+func (m Usage) encode() (msgType, []byte, error) {
+	p := make([]byte, 0, usageSize)
+	for _, n := range []int64{int64(m.CPUTime), int64(m.RunTime), m.MemoryPeak} {
+		if n < 0 {
+			return 0, nil, fmt.Errorf("a use of %d", n)
+		}
+		p = binary.BigEndian.AppendUint64(p, uint64(n))
+	}
+	if m.MemoryShared {
+		return typeUsage, append(p, 1), nil
+	}
+	return typeUsage, append(p, 0), nil
+}
+
+func decodeUsage(p []byte) (Message, error) {
+	if len(p) != usageSize || p[usageSize-1] > 1 {
+		return nil, errors.New("not a use")
+	}
+	var figures [3]int64
+	for i := range figures {
+		n := binary.BigEndian.Uint64(p[8*i:])
+		if n > math.MaxInt64 {
+			return nil, fmt.Errorf("a use of %d", n)
+		}
+		figures[i] = int64(n)
+	}
+	return Usage{
+		CPUTime: time.Duration(figures[0]), RunTime: time.Duration(figures[1]),
+		MemoryPeak: figures[2], MemoryShared: p[usageSize-1] == 1,
+	}, nil
 }
 
 func (m OutOfMemory) encode() (msgType, []byte, error) {

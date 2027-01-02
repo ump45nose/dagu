@@ -153,7 +153,8 @@ func Open(ctx context.Context, log io.Writer, cli string) (_ *Sandbox, err error
 		return nil, err
 	}
 	img, digest := box.Image()
-	record.Opened(img, digest.String())
+	cpus, memory := box.Size()
+	record.Opened(img, digest.String(), cpus, memory)
 	stepEnv := stepVariables(env.Scope)
 	s := &Sandbox{
 		box:       box,
@@ -237,13 +238,14 @@ func (s *Sandbox) command(ctx context.Context, dir string, access client.Access,
 
 // watch has the step's log name the destinations that the sandbox refused
 // cmd, and the limits that it reached while cmd ran, which the details of
-// the step keep too.
+// the step keep too, with what cmd used.
 func (s *Sandbox) watch(cmd *guest.Cmd) {
 	cmd.Refused = s.logRefusal
 	cmd.Limited = func(l guest.Limit) {
 		_, _ = fmt.Fprintln(s.log, l.Text)
 		s.record.Limited(l.Kind.String())
 	}
+	cmd.Used = func(u guest.Usage) { s.record.Used(runtime.SandboxUse(u)) }
 }
 
 // shellCommand returns the command that runs the agent CLI binary in the

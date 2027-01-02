@@ -80,6 +80,10 @@ type Share = wire.Share
 // runs.
 type Link = wire.Link
 
+// Usage is what a command and its processes used. A figure that is not known
+// is zero.
+type Usage = wire.Usage
+
 // TerminalSize is the size of a terminal in characters.
 type TerminalSize = wire.TerminalSize
 
@@ -188,6 +192,9 @@ type Cmd struct {
 	// Limited, if set, is called each time the sandbox reached a limit
 	// while the command ran. Its calls come in order with the output.
 	Limited func(Limit)
+	// Used, if set, is called once after the command started and ended, or
+	// its stream broke, before Wait returns.
+	Used func(Usage)
 	// Setup, if not empty, makes the command a setup of the sandbox, named
 	// as wire.Start names it. It waits while another setup runs, and does
 	// not run when the sandbox recorded the name: Start then returns
@@ -213,6 +220,8 @@ type Cmd struct {
 	// limit is why Dagu killed a process of the command, or ended the
 	// sandbox, or empty.
 	limit string
+	// usage is what the command used, as far as it is known.
+	usage Usage
 	// result is the outcome of the command, set before done closes.
 	result    error
 	outputErr error
@@ -478,6 +487,11 @@ func (c *Cmd) send(m wire.Message) error {
 // breaks, and sets the result.
 func (c *Cmd) receive() {
 	defer close(c.done)
+	defer func() {
+		if c.Used != nil {
+			c.Used(c.usage)
+		}
+	}()
 	r := wire.NewClientReader(c.conn)
 	for {
 		m, err := r.Read()
@@ -514,6 +528,8 @@ func (c *Cmd) receive() {
 			if c.Limited != nil {
 				c.Limited(Limit{Kind: m.Kind, Text: m.Text})
 			}
+		case wire.Usage:
+			c.usage = m
 		case wire.SetupNotRecorded:
 			if c.Setup == "" {
 				c.result = fmt.Errorf("%w: SetupNotRecorded for a command that is no setup", wire.ErrProtocol)

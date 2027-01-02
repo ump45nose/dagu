@@ -14,6 +14,7 @@ import (
 	"testing"
 	"testing/iotest"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -156,6 +157,34 @@ func TestLimit(t *testing.T) {
 		require.Error(t, err, name)
 		assert.Equal(t, tc.want, err.Error(), name)
 		assert.Equal(t, []guest.Limit{{Kind: wire.LimitDisk, Text: disk}, {Kind: wire.LimitMemory, Text: memory}}, limits, name)
+	}
+}
+
+// TestUsed checks that a command tells once what it used, before Wait
+// returns, and that nothing is known of one whose stream broke first.
+func TestUsed(t *testing.T) {
+	t.Parallel()
+
+	usage := guest.Usage{CPUTime: time.Second, RunTime: 2 * time.Second, MemoryPeak: 1 << 30}
+	for name, tc := range map[string]struct {
+		messages []wire.Message
+		want     guest.Usage
+	}{
+		"an exit":         {messages: []wire.Message{usage, wire.Exit{Code: 1}}, want: usage},
+		"a broken stream": {},
+	} {
+		cmd, init := session(t, context.Background(), "true")
+		var used []guest.Usage
+		cmd.Used = func(u guest.Usage) { used = append(used, u) }
+		go func() {
+			init.start()
+			for _, m := range tc.messages {
+				init.send(m)
+			}
+			_ = init.Close()
+		}()
+		require.Error(t, cmd.Run(), name)
+		assert.Equal(t, []guest.Usage{tc.want}, used, name)
 	}
 }
 

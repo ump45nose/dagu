@@ -336,7 +336,7 @@ func inPrivateMounts(t *testing.T) bool {
 		t.Skipf("the test mounts folders, which this process may not: %v", err)
 	}
 	require.NoError(t, err)
-	status := <-p.exited
+	status := (<-p.exited).status
 	output, err := os.ReadFile(out.Name())
 	require.NoError(t, err)
 	require.Equal(t, 0, status.ExitStatus(), "%s", output)

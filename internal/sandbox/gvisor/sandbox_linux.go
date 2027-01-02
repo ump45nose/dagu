@@ -132,6 +132,17 @@ type Sandbox struct {
 	// bytes.
 	fullAt   time.Time
 	fullUsed int64
+
+	// memoryMu guards the fields below. It is not mu, which a share holds
+	// while it mounts, so that slow storage delays no check of the memory
+	// limit.
+	memoryMu sync.Mutex
+	// memory is the file whose blocks are the memory of the sandbox, while
+	// the watch runs.
+	memory *os.File
+	// peaks holds, for each measure of MeasureMemory that runs, the most
+	// memory that it found.
+	peaks map[*int64]struct{}
 }
 
 // fileID names a file of the host while it exists, and while a share holds
@@ -365,11 +376,13 @@ func (s *Sandbox) end(err error) {
 	s.watching.Wait()
 	s.mu.Lock()
 	stopping, failure := s.stopping, s.failure
-	if s.disk != nil {
-		_ = s.disk.Close()
-		s.disk = nil
-	}
+	_ = closeAll(s.disk)
+	s.disk = nil
 	s.mu.Unlock()
+	s.memoryMu.Lock()
+	_ = closeAll(s.memory)
+	s.memory = nil
+	s.memoryMu.Unlock()
 	switch {
 	case failure != nil:
 		err = fmt.Errorf("the sandbox ended: %w", failure)

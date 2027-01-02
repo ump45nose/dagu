@@ -160,4 +160,9 @@ type Machine interface {
 	// nearly all of its disk, where a write fails as on a full disk, or did
 	// at a measure since since, and whether it does or did.
 	FullDisk(since time.Time) (string, bool)
+	// MeasureMemory begins to measure the memory that the whole sandbox
+	// uses. The returned func ends the measure, and returns the most that
+	// was in use meanwhile, in bytes, also once the sandbox ended, or 0
+	// where init reports the memory of each command instead.
+	MeasureMemory() (end func() int64)
 }

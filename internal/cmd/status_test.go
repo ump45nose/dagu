@@ -632,6 +632,8 @@ func TestStatusJSON(t *testing.T) {
 				Status: ir.NodeSucceeded,
 				Stdout: run1Stdout,
 				Stderr: run1Stderr,
+				// The peak of the memory is not known.
+				Usage: &ir.StepUsage{MemoryLimit: 4 << 30, CPUTimeMs: 1500, CPULimit: 2, RunTimeMs: 1000},
 			},
 			{
 				Step:   ir.Step{Name: "deploy"},
@@ -704,6 +706,7 @@ func TestStatusJSON(t *testing.T) {
 					"status": "succeeded",
 					"stdout": run1Stdout,
 					"stderr": run1Stderr,
+					"usage":  map[string]any{"memoryLimit": float64(4 << 30), "cpuTimeMs": 1500.0, "cpuLimit": 2.0, "runTimeMs": 1000.0},
 				},
 				map[string]any{
 					"name":   "deploy",

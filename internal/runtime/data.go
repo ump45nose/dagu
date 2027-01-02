@@ -191,6 +191,8 @@ type NodeState struct {
 	MCPRefused int
 	// Sandbox is the sandbox of the step's latest attempt.
 	Sandbox *ir.NodeSandbox
+	// Usage is what the step's latest attempt used.
+	Usage *ir.StepUsage
 	// ApprovalInputs stores key-value parameters provided during approval.
 	// These are available as environment variables in subsequent steps.
 	ApprovalInputs map[string]string
@@ -1281,6 +1283,13 @@ func (d *Data) SetSandbox(sb *ir.NodeSandbox) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.inner.State.Sandbox = sb.Clone()
+}
+
+// SetUsage records what the step's attempt used.
+func (d *Data) SetUsage(usage *ir.StepUsage) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.inner.State.Usage = usage
 }
 
 // SetMCPUse records how the step's attempt used the MCP gateway.

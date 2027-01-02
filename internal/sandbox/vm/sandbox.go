@@ -455,6 +455,9 @@ func (s *Sandbox) Scratch() int64 { return 0 }
 // filled it.
 func (s *Sandbox) FullDisk(time.Time) (string, bool) { return "", false }
 
+// MeasureMemory measures nothing: init reports the memory of each command.
+func (s *Sandbox) MeasureMemory() func() int64 { return func() int64 { return 0 } }
+
 // Accept returns the next stream that init opened. It fails once the
 // sandbox ends.
 func (s *Sandbox) Accept() (net.Conn, error) {

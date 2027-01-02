@@ -140,6 +140,43 @@ func TestRenderDAGStatus_BuildDecision(t *testing.T) {
 	require.Contains(t, output, "build: none (precondition_not_met)")
 }
 
+// A step names what it used, without the figures that are not known, and not
+// the limits alone.
+func TestRenderDAGStatus_Usage(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		usage *ir.StepUsage
+		want  string
+	}{
+		{&ir.StepUsage{MemoryPeak: 1288490189, MemoryLimit: 4 << 30, CPUTimeMs: 3200, CPULimit: 2, RunTimeMs: 2000}, "memory 1.2GiB of 4GiB, cpu 1.6 of 2"},
+		{&ir.StepUsage{MemoryPeak: 300 << 20, MemoryLimit: 4 << 30, MemoryShared: true, CPULimit: 2}, "memory 300MiB of 4GiB with other steps"},
+		{&ir.StepUsage{MemoryLimit: 4 << 30, CPUTimeMs: 3200, CPULimit: 2, RunTimeMs: 2000}, "cpu 1.6 of 2"},
+		{&ir.StepUsage{MemoryLimit: 4 << 30, CPULimit: 2}, ""},
+	} {
+		output := newTestRenderer().RenderDAGStatus(&ir.DAG{Name: "ci"}, &ir.DAGRunStatus{
+			Status: ir.Failed,
+			Nodes:  []*ir.Node{{Step: ir.Step{Name: "test"}, Status: ir.NodeFailed, Error: "exit status 1", Usage: tt.usage}},
+		})
+		if tt.want == "" {
+			require.Contains(t, output, "test [failed]\n  └─error: exit status 1\n")
+			continue
+		}
+		require.Contains(t, output, "  ├─"+tt.want+"\n")
+		require.Contains(t, output, "  └─error: exit status 1\n")
+	}
+
+	stopped := newTestRenderer().RenderDAGStatus(&ir.DAG{Name: "ci"}, &ir.DAGRunStatus{
+		Status: ir.Aborted,
+		Nodes: []*ir.Node{{
+			Step:   ir.Step{Name: "test"},
+			Status: ir.NodeAborted,
+			Build:  &ir.BuildExecution{Decision: "run", Reason: "forced"},
+			Usage:  &ir.StepUsage{MemoryPeak: 300 << 20, MemoryLimit: 4 << 30, CPULimit: 2},
+		}},
+	})
+	require.Contains(t, stopped, "  ├─build: run (forced)\n  └─memory 300MiB of 4GiB\n")
+}
+
 func TestRenderDAGStatus_FailedStep(t *testing.T) {
 	t.Parallel()
 	dag := &ir.DAG{Name: "failed-dag"}

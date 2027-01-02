@@ -24490,6 +24490,8 @@ components:
           description: "Calls of the step's latest attempt that the MCP gateway did not send to a server"
         sandbox:
           $ref: "#/components/schemas/NodeSandbox"
+        usage:
+          $ref: "#/components/schemas/StepUsage"
       required:
         - step
         - stdout
@@ -25247,6 +25249,33 @@ components:
         notReported:
           type: string
           description: "A tool the step ran whose model usage could not be read, such as a coding agent's command line"
+
+    StepUsage:
+      type: object
+      description: "What the processes of a step used in its latest attempt, and what they could use at most. A figure that is not known is absent."
+      properties:
+        memoryPeak:
+          type: integer
+          format: int64
+          description: "The most memory that they used at once, in bytes"
+        memoryLimit:
+          type: integer
+          format: int64
+          description: "The memory of the sandbox of the step, in bytes"
+        memoryShared:
+          type: boolean
+          description: "Whether memoryPeak also counts other steps, which ran in the same sandbox meanwhile"
+        cpuTimeMs:
+          type: integer
+          format: int64
+          description: "The CPU time that they took, in milliseconds"
+        cpuLimit:
+          type: integer
+          description: "The number of CPUs of the sandbox of the step"
+        runTimeMs:
+          type: integer
+          format: int64
+          description: "How long the commands of the step ran, in milliseconds, without the wait for the sandbox. cpuTimeMs divided by it is the number of CPUs in use on average."
 
     RunModelUsage:
       type: object

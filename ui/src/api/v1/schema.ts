@@ -9982,6 +9982,7 @@ export interface components {
             /** @description Calls of the step's latest attempt that the MCP gateway did not send to a server */
             mcpRefused?: number;
             sandbox?: components["schemas"]["NodeSandbox"];
+            usage?: components["schemas"]["StepUsage"];
         };
         /** @description The state of a chat step or an ask_user step after a person or its agent acted on it (RFC 040). It never holds the text of a message. */
         NodeChat: {
@@ -10422,6 +10423,33 @@ export interface components {
             models?: components["schemas"]["ModelUsage"][];
             /** @description A tool the step ran whose model usage could not be read, such as a coding agent's command line */
             notReported?: string;
+        };
+        /** @description What the processes of a step used in its latest attempt, and what they could use at most. A figure that is not known is absent. */
+        StepUsage: {
+            /**
+             * Format: int64
+             * @description The most memory that they used at once, in bytes
+             */
+            memoryPeak?: number;
+            /**
+             * Format: int64
+             * @description The memory of the sandbox of the step, in bytes
+             */
+            memoryLimit?: number;
+            /** @description Whether memoryPeak also counts other steps, which ran in the same sandbox meanwhile */
+            memoryShared?: boolean;
+            /**
+             * Format: int64
+             * @description The CPU time that they took, in milliseconds
+             */
+            cpuTimeMs?: number;
+            /** @description The number of CPUs of the sandbox of the step */
+            cpuLimit?: number;
+            /**
+             * Format: int64
+             * @description How long the commands of the step ran, in milliseconds, without the wait for the sandbox. cpuTimeMs divided by it is the number of CPUs in use on average.
+             */
+            runTimeMs?: number;
         };
         /** @description What every step of a DAG-run, its handlers included, used on models. A run recorded by an engine that records model usage always has it, with no models when the run used none; a run recorded before has it only when its steps report usage. */
         RunModelUsage: {

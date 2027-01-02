@@ -18,13 +18,13 @@ import (
 
 // A step that the owner makes a new sandbox for hears the notes of the
 // owner, OnMake gets the image of the new sandbox, and the lease tells the
-// image and its variables.
+// image, its variables, and the size of the sandbox.
 func TestLeaseMaking(t *testing.T) {
 	d := digest.FromString("image")
 	conn := scriptedOwner(t,
 		ownerwire.Reply{Note: "Dagu pulls alpine"},
 		ownerwire.Reply{Making: "alpine"},
-		ownerwire.Reply{Ready: &ownerwire.Ready{Lease: "1", Env: []string{"HOME=/home"}, Image: "alpine", Digest: d}},
+		ownerwire.Reply{Ready: &ownerwire.Ready{Lease: "1", Env: []string{"HOME=/home"}, Image: "alpine", Digest: d, CPUs: 2, Memory: 4 << 30}},
 	)
 	var log bytes.Buffer
 	var made []string
@@ -38,6 +38,9 @@ func TestLeaseMaking(t *testing.T) {
 	assert.Equal(t, "alpine", image)
 	assert.Equal(t, d, got)
 	assert.Equal(t, []string{"HOME=/home"}, sb.Env())
+	cpus, memory := sb.Size()
+	assert.Equal(t, 2, cpus)
+	assert.Equal(t, int64(4<<30), memory)
 }
 
 // An owner that ends before it answers, as one that a person stopped, makes

@@ -67,8 +67,52 @@ func (s *Sandbox) watch(ctx context.Context) error {
 	}
 	watchCtx, stop := context.WithCancel(context.Background())
 	s.disk, s.stopWatch = disk, stop
-	s.watching.Go(func() { s.watchUsage(watchCtx, memory, disk) })
+	s.memoryMu.Lock()
+	s.memory = memory
+	s.memoryMu.Unlock()
+	s.watching.Go(func() { s.watchUsage(watchCtx, disk) })
 	return nil
+}
+
+// MeasureMemory measures the memory at its begin and its end, for a command
+// that ends between two measures of the watch, and the watch does meanwhile.
+func (s *Sandbox) MeasureMemory() func() int64 {
+	s.memoryMu.Lock()
+	defer s.memoryMu.Unlock()
+	if s.peaks == nil {
+		s.peaks = map[*int64]struct{}{}
+	}
+	peak := new(int64)
+	s.peaks[peak] = struct{}{}
+	s.measureMemory()
+	return func() int64 {
+		s.memoryMu.Lock()
+		defer s.memoryMu.Unlock()
+		s.measureMemory()
+		delete(s.peaks, peak)
+		return *peak
+	}
+}
+
+// usedMemory returns the bytes of memory that the sandbox uses now.
+func (s *Sandbox) usedMemory() int64 {
+	s.memoryMu.Lock()
+	defer s.memoryMu.Unlock()
+	return s.measureMemory()
+}
+
+// measureMemory returns the bytes of memory that the sandbox uses now, or 0
+// once it ended, and keeps them for each measure of MeasureMemory. The caller
+// holds memoryMu.
+func (s *Sandbox) measureMemory() int64 {
+	if s.memory == nil {
+		return 0
+	}
+	used := allocated(s.memory)
+	for peak := range s.peaks {
+		*peak = max(*peak, used)
+	}
+	return used
 }
 
 // FullDisk returns what the log of a step says when the sandbox uses
@@ -172,9 +216,8 @@ func allocated(f *os.File) int64 {
 
 // watchUsage measures memory and disk until ctx is done. A kill runs on
 // its own, so that the measures, and the limit at twice the memory, go on
-// meanwhile. The disk stays open for FullDisk.
-func (s *Sandbox) watchUsage(ctx context.Context, memory, disk *os.File) {
-	defer func() { _ = memory.Close() }()
+// meanwhile.
+func (s *Sandbox) watchUsage(ctx context.Context, disk *os.File) {
 	ticker := time.NewTicker(watchInterval)
 	defer ticker.Stop()
 	hard := 2 * s.cfg.Memory
@@ -188,7 +231,7 @@ func (s *Sandbox) watchUsage(ctx context.Context, memory, disk *os.File) {
 			return
 		case ok := <-killed:
 			killed, lastKill = nil, time.Now()
-			if used := allocated(memory); !ok && used > s.cfg.Memory {
+			if used := s.usedMemory(); !ok && used > s.cfg.Memory {
 				s.endAtLimit(used)
 				return
 			}
@@ -196,7 +239,7 @@ func (s *Sandbox) watchUsage(ctx context.Context, memory, disk *os.File) {
 		case <-ticker.C:
 		}
 		s.measureDisk(disk)
-		switch used := allocated(memory); {
+		switch used := s.usedMemory(); {
 		case used <= s.cfg.Memory:
 			kills = 0
 		case used > hard:

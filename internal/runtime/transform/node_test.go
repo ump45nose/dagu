@@ -53,6 +53,7 @@ func TestNodeFieldsRoundTrip(t *testing.T) {
 		RejectedBy:             "reviewer",
 		RejectedByID:           "user-3",
 		RejectionReason:        "test rejection reason",
+		Usage:                  &ir.StepUsage{MemoryPeak: 1 << 30, MemoryLimit: 4 << 30, CPUTimeMs: 900, CPULimit: 2, RunTimeMs: 600},
 	}
 
 	// Round-trip: execution.Node -> runtime.Node -> execution.Node

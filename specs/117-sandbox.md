@@ -1281,6 +1281,51 @@ larger for a sandbox that has files, but [not smaller](#after-a-crash). For a la
 directory of Dagu must be on a volume that can clone files, such as an APFS volume. Otherwise the step
 fails, and the sandbox keeps its disk.
 
+### Use of memory and CPU
+
+When an attempt of a sandboxed step ends, Dagu records what its commands used, the `setup` included, and
+the memory and CPUs of the sandbox. A retry starts anew. The [API](#rest-api) has this in the field `usage`
+of the step:
+
+| Field | Value |
+| --- | --- |
+| `memoryPeak` | The most memory in use at once, in bytes. Of several commands, the highest. |
+| `memoryLimit` | The memory of the sandbox, in bytes. |
+| `memoryShared` | True when `memoryPeak` also counts a command of another step, or a shell, that ran meanwhile. |
+| `cpuTimeMs` | The CPU time of all commands together, in milliseconds. |
+| `cpuLimit` | The number of CPUs of the sandbox. It is that of the host when the host has fewer than `cpus`. |
+| `runTimeMs` | How long all commands ran together, in milliseconds, without the wait for the sandbox. |
+
+`dagu status` shows the peak memory, and the number of CPUs in use on average, which is `cpuTimeMs` divided
+by `runTimeMs`:
+
+```
+memory 1.2GiB of 4GiB, cpu 1.6 of 2
+```
+
+The text says `with other steps` after a shared memory. With `--format json`, each step has the field
+`usage` too, as in the [answer of a run over MCP](021-mcp-read-tool.md).
+
+A figure that Dagu does not know is absent, and never 0. When the sandbox ends while a command runs, for
+example at its memory limit, the times can be absent, and on macOS the peak too. The memory and CPUs of the
+sandbox are known once the step has it.
+
+**Memory.** The peak is what counts toward `memory`. Dagu measures it every 0.1 seconds while a command
+runs, so it can miss memory that a command held for a shorter time.
+
+- **Linux.** gVisor gives only the memory of the whole sandbox. It counts the files that gVisor keeps in
+  memory, and what earlier commands left there. It can pass the limit for a moment, before Dagu kills a
+  process.
+- **macOS.** The peak is the memory of the command and its processes, and the files that they keep in
+  memory, such as in `/dev/shm`. It leaves out the cache of files on the disk, which the system takes back
+  when a program needs the memory, and what earlier commands left in memory. The system of the virtual
+  machine uses a part of `memory`, so a command runs out of memory a little below the limit. For a command
+  that holds memory for less than 0.1 seconds, the peak can be about 10 MiB too high, or more when the
+  command mapped a large file and deleted it in that time.
+
+**CPU time.** On Linux, it comes in steps of 10 milliseconds, and leaves out a process that outlived the
+process that started it. A command that took less than one step has no CPU time.
+
 ### Disk space
 
 Dagu deletes some things by itself:
@@ -1494,7 +1539,7 @@ of sessions apply.
 
 The details of a step show the name of its sandbox, the image and its digest, each limit that the sandbox
 reached while the step ran, and the refused destinations. The steps in the body of `foreach` show no
-sandbox.
+sandbox, and not what they used.
 
 **Sign-in.** When a `harness.run` step failed, the details help an admin to sign its CLI in:
 
@@ -1693,7 +1738,8 @@ the server, or in the log of the worker for a sandbox on its host.
 
 Other parts of the API are about sandboxes too:
 
-- **A run** has what the details of a step show, in the field `sandbox` of each step.
+- **A run** has what the details of a step show, in the field `sandbox` of each step, and what the step
+  used, in the field [`usage`](#use-of-memory-and-cpu).
 - **The definition of a DAG** says for each step and handler whether a sandbox of the DAG is its default,
   in the field `dagSandboxDefault`.
 - **The details of a DAG** say in the field `sandboxSignIns` whether the request for its sign-ins can name

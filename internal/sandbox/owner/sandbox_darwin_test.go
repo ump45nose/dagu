@@ -45,6 +45,8 @@ var (
 	// once the share ended, as the helper takes the folder away from the
 	// VM.
 	keepsEndedShares = false
+	// sharesMemory is false: init measures the memory of each command.
+	sharesMemory = false
 )
 
 // closeAndSave ends the lease of sb on the sandbox in dir, and waits until

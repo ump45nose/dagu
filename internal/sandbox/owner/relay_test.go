@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"slices"
 	"sync"
 	"syscall"
 	"testing"
@@ -136,13 +137,118 @@ func (s *endedStream) Close() error {
 	return nil
 }
 
+// TestUsage checks what a client hears of the use of its command. Where the
+// owner measures the memory of the whole sandbox, the use has that memory,
+// also when the sandbox ends before init tells of a use, and tells whether a
+// command of another step ran meanwhile.
+func TestUsage(t *testing.T) {
+	times := wire.Usage{CPUTime: time.Second, RunTime: 2 * time.Second}
+	ofInit := times
+	ofInit.MemoryPeak = 1 << 30
+	ofOwner, shared := ofInit, ofInit
+	shared.MemoryShared = true
+	for name, tc := range map[string]struct {
+		// measured is the memory that the owner measures.
+		measured int64
+		// other is the lease of a command that runs already, if any, which
+		// ended, as its client has yet to hear, when otherEnded.
+		other      string
+		otherEnded bool
+		sent       []wire.Message
+		want       []wire.Message
+	}{
+		"init measures the memory": {
+			sent: []wire.Message{ofInit, wire.Exit{}},
+			want: []wire.Message{ofInit, wire.Exit{}},
+		},
+		"init claims other steps": {
+			sent: []wire.Message{shared, wire.Exit{}},
+			want: []wire.Message{ofInit, wire.Exit{}},
+		},
+		"the owner measures the memory": {
+			measured: 1 << 30,
+			sent:     []wire.Message{times, wire.Exit{}},
+			want:     []wire.Message{ofOwner, wire.Exit{}},
+		},
+		"another command of the step": {
+			measured: 1 << 30,
+			other:    "1",
+			sent:     []wire.Message{times, wire.Exit{}},
+			want:     []wire.Message{ofOwner, wire.Exit{}},
+		},
+		"a command of another step": {
+			measured: 1 << 30,
+			other:    "2",
+			sent:     []wire.Message{times, wire.Exit{}},
+			want:     []wire.Message{shared, wire.Exit{}},
+		},
+		"a command of another step that ended": {
+			measured:   1 << 30,
+			other:      "2",
+			otherEnded: true,
+			sent:       []wire.Message{times, wire.Exit{}},
+			want:       []wire.Message{ofOwner, wire.Exit{}},
+		},
+		"the sandbox ends": {
+			measured: 1 << 30,
+			want:     []wire.Message{wire.Usage{MemoryPeak: 1 << 30}},
+		},
+		"the sandbox ends, and init measured the memory": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, conn := net.Pipe()
+			init, stream := net.Pipe()
+			t.Cleanup(func() { _, _ = client.Close(), init.Close() })
+			streams := make(chan net.Conn, 1)
+			streams <- stream
+			s := &session{lease: "1", conn: conn, client: wire.NewWriter(conn), end: func() {}}
+			o := &owner{log: log.New(io.Discard, "", 0), sessions: map[*session]struct{}{s: {}}}
+			done := make(chan struct{})
+			m := &streamMachine{t: t, done: done, measured: tc.measured}
+			if tc.other != "" {
+				other := &session{lease: tc.other, group: 3}
+				o.sessions[other] = struct{}{}
+				o.measureMemory(other, m)
+				if tc.otherEnded {
+					o.addMemory(other, wire.Usage{})
+				}
+			}
+			go o.relay(s, m, streams, nil, nil)
+			go func() { _, _ = io.Copy(io.Discard, init) }()
+			go func() {
+				w := wire.NewWriter(init)
+				for _, m := range slices.Concat([]wire.Message{wire.Started{Pid: 7}}, tc.sent) {
+					// The relay can hang up before the last write returns.
+					_ = w.Write(m)
+				}
+				close(done)
+				_ = init.Close()
+			}()
+
+			require.NoError(t, client.SetDeadline(time.Now().Add(5*time.Second)))
+			require.NoError(t, wire.NewWriter(client).Write(wire.CloseStdin{}))
+			r := wire.NewClientReader(client)
+			for _, want := range slices.Concat([]wire.Message{wire.Started{Pid: 7}}, tc.want) {
+				m, err := r.Read()
+				require.NoError(t, err)
+				require.Equal(t, want, m)
+			}
+			_, err := r.Read()
+			require.ErrorIs(t, err, io.EOF)
+		})
+	}
+}
+
 // streamMachine is a sandbox whose init opens the streams of the test. Its
-// methods other than Accept, Done, and FullDisk are not implemented.
+// methods other than Accept, Done, FullDisk, and MeasureMemory are not
+// implemented.
 type streamMachine struct {
 	platform.Machine
 	t       *testing.T
 	streams chan net.Conn
 	done    chan struct{}
+	// measured is the memory that MeasureMemory finds.
+	measured int64
 }
 
 func (m *streamMachine) Accept() (net.Conn, error) {
@@ -157,6 +263,8 @@ func (m *streamMachine) Accept() (net.Conn, error) {
 func (m *streamMachine) Done() <-chan struct{} { return m.done }
 
 func (m *streamMachine) FullDisk(time.Time) (string, bool) { return "", false }
+
+func (m *streamMachine) MeasureMemory() func() int64 { return func() int64 { return m.measured } }
 
 // open opens a stream once the owner takes one, and returns the end of
 // init.

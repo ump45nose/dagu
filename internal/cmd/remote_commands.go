@@ -107,6 +107,16 @@ func mapAPINode(node api.Node) *ir.Node {
 			)
 		}
 	}
+	if usage := node.Usage; usage != nil {
+		mapped.Usage = &ir.StepUsage{
+			MemoryPeak:   valueOrZero(usage.MemoryPeak),
+			MemoryLimit:  valueOrZero(usage.MemoryLimit),
+			MemoryShared: valueOrZero(usage.MemoryShared),
+			CPUTimeMs:    valueOrZero(usage.CpuTimeMs),
+			CPULimit:     valueOrZero(usage.CpuLimit),
+			RunTimeMs:    valueOrZero(usage.RunTimeMs),
+		}
+	}
 	return mapped
 }
 

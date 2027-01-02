@@ -1,0 +1,10 @@
+type: graph
+working_dir: .
+steps:
+  - id: hold
+    sandbox: { image: mirror.gcr.io/library/alpine:3.22, cpus: 1, memory: 512MiB, setup: sleep 1 }
+    # The last program holds 100 MiB until its input ends.
+    run: head -c 104857600 /dev/zero | tail -c 104857600 | wc -c
+  - id: host
+    depends: [hold]
+    run: echo done

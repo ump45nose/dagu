@@ -2533,6 +2533,30 @@ func TestNormalizeRunReportsWait(t *testing.T) {
 	})
 }
 
+// A step tells an agent what it used, with only the figures that are known.
+func TestNormalizeRunReportsUsage(t *testing.T) {
+	t.Parallel()
+
+	raw := daguapi.GetDAGRunDetails200JSONResponse{
+		DagRunDetails: daguapi.DAGRunDetails{
+			Name: "ci", DagRunId: "run-5", Status: daguapi.StatusSuccess, StatusLabel: "succeeded",
+			Nodes: []daguapi.Node{
+				{Step: daguapi.Step{Name: "test"}, Usage: &daguapi.StepUsage{MemoryLimit: new(int64(4 << 30)), CpuTimeMs: new(int64(3200))}},
+				{Step: daguapi.Step{Name: "report"}},
+			},
+		},
+	}
+
+	data, err := normalizeRunDetails(raw, runAddress{})
+	require.NoError(t, err)
+	steps, ok := data["steps"].([]map[string]any)
+	require.True(t, ok)
+	encoded, err := json.Marshal(steps[0]["usage"])
+	require.NoError(t, err)
+	require.JSONEq(t, `{"memoryLimit":4294967296,"cpuTimeMs":3200}`, string(encoded))
+	require.NotContains(t, steps[1], "usage")
+}
+
 func TestHasWaitingStep(t *testing.T) {
 	t.Parallel()
 

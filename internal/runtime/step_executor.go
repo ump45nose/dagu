@@ -91,7 +91,11 @@ func (e *StepExecutor) execute(ctx context.Context, node *Node, onSetup []func()
 	ctx, mcpRecord := watchMCP(ctx, node.Step())
 	defer func() { node.SetMCPUse(mcpRecord()) }()
 	ctx, sandboxRecord := watchSandbox(ctx, node.Step())
-	defer func() { node.SetSandbox(sandboxRecord()) }()
+	defer func() {
+		sb, usage := sandboxRecord()
+		node.SetSandbox(sb)
+		node.SetUsage(usage)
+	}()
 
 	if err := preRunAbortErr(ctx, node); err != nil {
 		return recordPreRunAbort(ctx, node, err, stepTimeout, attemptStarted)

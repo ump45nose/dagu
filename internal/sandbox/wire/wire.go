@@ -30,12 +30,15 @@
 //	                              <-      SetupNotRecorded, if the command
 //	                                      is a setup that init could not
 //	                                      record
+//	                              <-      Usage
 //	                              <-      Exit, and the end
 //
 // On the host, the owner of the sandbox relays each session between init and
 // the client of the command, which may be another process, and adds Limit to
 // what the client receives: for the limits that the owner watches, and in
-// place of OutOfMemory and DiskFull.
+// place of OutOfMemory and DiskFull. It sends Usage with the memory of the
+// sandbox where it measures that, also when the sandbox ends before the
+// command does, without an Exit.
 //
 // The host sends no more Stdin than init has granted: StdinWindow at the
 // start, and the bytes of each StdinCredit after.

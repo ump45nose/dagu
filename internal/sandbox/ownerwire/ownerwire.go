@@ -183,6 +183,10 @@ type Ready struct {
 	// Image and Digest name the image that the sandbox was made from.
 	Image  string        `json:"image"`
 	Digest digest.Digest `json:"digest"`
+	// CPUs and Memory are the number of CPUs and the bytes of memory that
+	// the sandbox has.
+	CPUs   int   `json:"cpus"`
+	Memory int64 `json:"memory"`
 }
 
 // WriteFrame writes v as a frame.

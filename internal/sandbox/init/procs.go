@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -29,9 +30,21 @@ type procs struct {
 
 // proc is a command that init started.
 type proc struct {
-	pid int
-	// exited receives the status of the command once init reaped it.
-	exited chan syscall.WaitStatus
+	pid     int
+	started time.Time
+	// exited receives how the command ended once init reaped it.
+	exited chan procExit
+}
+
+// procExit is how a command ended.
+type procExit struct {
+	status syscall.WaitStatus
+	// cpu is the CPU time of the command and of its descendants that were
+	// waited for, and ran how long the command ran.
+	cpu, ran time.Duration
+	// resident is the most memory that the largest of them had resident, in
+	// bytes, with the pages of files that it mapped.
+	resident int64
 }
 
 // newProcs returns the table of commands, and reaps the children of init
@@ -55,11 +68,12 @@ func newProcs() *procs {
 func (t *procs) start(fork func() (int, error)) (*proc, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	started := time.Now()
 	pid, err := fork()
 	if err != nil {
 		return nil, err
 	}
-	p := &proc{pid: pid, exited: make(chan syscall.WaitStatus, 1)}
+	p := &proc{pid: pid, started: started, exited: make(chan procExit, 1)}
 	t.running[pid] = p
 	return p, nil
 }
@@ -88,14 +102,20 @@ func (t *procs) reapOne() bool {
 		delete(t.running, pid)
 	}
 	var status syscall.WaitStatus
+	var usage syscall.Rusage
 	for {
-		_, err := syscall.Wait4(pid, &status, 0, nil)
+		_, err := syscall.Wait4(pid, &status, 0, &usage)
 		if !errors.Is(err, syscall.EINTR) {
 			break
 		}
 	}
 	if p != nil {
-		p.exited <- status
+		p.exited <- procExit{
+			status:   status,
+			cpu:      time.Duration(usage.Utime.Nano() + usage.Stime.Nano()),
+			ran:      time.Since(p.started),
+			resident: usage.Maxrss << 10,
+		}
 	}
 	return true
 }

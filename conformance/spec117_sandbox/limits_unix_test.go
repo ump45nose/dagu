@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/dagucloud/dagu/v3/internal/ir"
 )
 
 // sizes are the named sandboxes of a host as dagu sandbox ls --json lists
@@ -66,6 +68,40 @@ func TestSandboxSizes(t *testing.T) {
 	require.Equal(t, 1, listed[0].CPUs)
 	require.Equal(t, "conformance-sizes", listed[1].Name)
 	require.Equal(t, 2, listed[1].CPUs)
+}
+
+// The status of a sandboxed step has the peak of its memory and its CPU time
+// beside the size of its sandbox, and counts the setup in the time that its
+// commands ran. A step on the host has no such figures.
+func TestSandboxUsage(t *testing.T) {
+	t.Parallel()
+
+	h := newSandboxHost(t)
+	h.run(t, 0, "run_usage.yaml")
+	status := h.dagu.RunWithEnv(h.env, "status", "--format", "json", "run_usage.yaml")
+	status.ExpectExitCode(0)
+	var run struct {
+		Steps []struct {
+			Name  string
+			Usage *ir.StepUsage
+		}
+	}
+	require.NoError(t, json.Unmarshal([]byte(status.Stdout()), &run))
+	require.Len(t, run.Steps, 2)
+	usage := run.Steps[0].Usage
+	require.NotNil(t, usage, run.Steps[0].Name)
+	require.Greater(t, usage.MemoryPeak, int64(100<<20))
+	require.Less(t, usage.MemoryPeak, int64(400<<20))
+	require.Equal(t, int64(512<<20), usage.MemoryLimit)
+	require.False(t, usage.MemoryShared)
+	require.Positive(t, usage.CPUTimeMs)
+	require.Equal(t, 1, usage.CPULimit)
+	require.Greater(t, usage.RunTimeMs, int64(1000))
+	require.Nil(t, run.Steps[1].Usage, run.Steps[1].Name)
+
+	text := h.dagu.RunWithEnv(h.env, "status", "run_usage.yaml")
+	text.ExpectExitCode(0)
+	require.Regexp(t, `memory [0-9.]+MiB of 512MiB, cpu [01]\.[0-9] of 1\n`, text.Stdout())
 }
 
 // A sandbox whose memory alone is over max_memory fails its step before the

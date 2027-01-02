@@ -12,6 +12,7 @@ import (
 
 	"github.com/dagucloud/dagu/v3/internal/cmn/stringutil"
 	"github.com/dagucloud/dagu/v3/internal/ir"
+	"github.com/dagucloud/dagu/v3/internal/sandbox"
 )
 
 // Tree drawing characters using Unicode box-drawing characters.
@@ -177,11 +178,15 @@ func (r *Renderer) renderStep(node *ir.Node, isLast bool, prefix string, depth i
 	buf.WriteString(r.renderStepHeader(node, isLast, prefix))
 
 	// A skipped build node still has a decision explaining why execution
-	// did not begin.
+	// did not begin, and an aborted step what it used until then.
 	if isSkippedStatus(node.Status) {
+		cPrefix := childPrefix(prefix, isLast)
+		usage := usageText(node.Usage)
 		if node.Build != nil {
-			cPrefix := childPrefix(prefix, isLast)
-			buf.WriteString(r.renderBuild(node.Build, true, cPrefix))
+			buf.WriteString(r.renderBuild(node.Build, usage == "", cPrefix))
+		}
+		if usage != "" {
+			buf.WriteString(cPrefix + branchChar(true) + r.gray(usage) + "\n")
 		}
 		if !isLast {
 			buf.WriteString(prefix + TreePipe + "\n")
@@ -231,13 +236,22 @@ func (r *Renderer) renderStepContent(node *ir.Node, isLast bool, prefix string, 
 	interactionDetails := agentInteractionDetails(node)
 	hasInteractions := len(interactionDetails) > 0
 	hasBuild := node.Build != nil
+	usage := usageText(node.Usage)
+	hasUsage := usage != ""
 
-	hasFollowingContent := hasOutput || hasError || hasSubRuns || hasHumanTask || hasInteractions || hasBuild
+	hasFollowingContent := hasOutput || hasError || hasSubRuns || hasHumanTask || hasInteractions || hasBuild || hasUsage
 	wroteField := r.renderCommands(&buf, node, cPrefix, hasFollowingContent)
 
 	if hasBuild {
 		r.addFieldSpacing(&buf, wroteField, cPrefix)
-		buf.WriteString(r.renderBuild(node.Build, !hasOutput && !hasError && !hasSubRuns && !hasHumanTask && !hasInteractions, cPrefix))
+		buf.WriteString(r.renderBuild(node.Build, !hasOutput && !hasError && !hasSubRuns && !hasHumanTask && !hasInteractions && !hasUsage, cPrefix))
+		wroteField = true
+	}
+
+	if hasUsage {
+		r.addFieldSpacing(&buf, wroteField, cPrefix)
+		isLastField := !hasOutput && !hasError && !hasSubRuns && !hasHumanTask && !hasInteractions
+		buf.WriteString(cPrefix + branchChar(isLastField) + r.gray(usage) + "\n")
 		wroteField = true
 	}
 
@@ -282,6 +296,26 @@ func (r *Renderer) renderBuild(value *ir.BuildExecution, isLast bool, prefix str
 		line += "; producer: " + value.ProducerRun.String()
 	}
 	return r.renderCommandLine(line, isLast, prefix)
+}
+
+// usageText tells what a step used of the memory and the CPUs of its sandbox,
+// such as "memory 1.2GiB of 4GiB, cpu 1.6 of 2", as far as it is known.
+func usageText(usage *ir.StepUsage) string {
+	if usage == nil {
+		return ""
+	}
+	var parts []string
+	if usage.MemoryPeak > 0 {
+		memory := "memory " + sandbox.FormatSize(usage.MemoryPeak) + " of " + sandbox.FormatSize(usage.MemoryLimit)
+		if usage.MemoryShared {
+			memory += " with other steps"
+		}
+		parts = append(parts, memory)
+	}
+	if usage.CPUTimeMs > 0 && usage.RunTimeMs > 0 {
+		parts = append(parts, fmt.Sprintf("cpu %.1f of %d", float64(usage.CPUTimeMs)/float64(usage.RunTimeMs), usage.CPULimit))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // renderCommands renders step commands and returns true if any were written.

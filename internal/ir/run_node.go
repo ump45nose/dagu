@@ -234,6 +234,8 @@ type Node struct {
 	MCPRefused int `json:"mcpRefused,omitempty"`
 	// Sandbox is the sandbox of the step's latest attempt (Spec 117).
 	Sandbox *NodeSandbox `json:"sandbox,omitempty"`
+	// Usage is what the step's latest attempt used.
+	Usage *StepUsage `json:"usage,omitempty"`
 	// StdoutStart and StderrStart are the sizes of Stdout and Stderr when the
 	// latest execution started, in the status of the process that ran it. A
 	// stored status does not hold them.

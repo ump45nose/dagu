@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -855,6 +856,54 @@ func fillMemory(t *testing.T, sb *client.Sandbox, writers, mib int) (string, err
 	program := guestTests(t)
 	return sh(t, sb, fmt.Sprintf("for i in $(seq %d); do %s %s %d & done; wait; sleep 60", writers, program, shmMode, mib),
 		t.TempDir(), program)
+}
+
+// TestUsage checks what a command tells of its use against what it does: the
+// memory that it holds for a moment, the CPU time of its processes, how long
+// it ran, and whether its memory counts the command of another step, which
+// runs meanwhile.
+func TestUsage(t *testing.T) {
+	requireHost(t)
+	req := named("usage")
+	sb := open(t, req)
+	defer func() { _ = sb.Close() }()
+	other := open(t, req)
+	defer func() { _ = other.Close() }()
+	cpus, memory := sb.Size()
+	assert.Equal(t, min(2, runtime.NumCPU()), cpus)
+	assert.Equal(t, int64(1<<30), memory)
+	used := func(script string) guest.Usage {
+		cmd, err := sb.Command(context.Background(), client.Access{}, "/bin/sh", "-c", script)
+		require.NoError(t, err)
+		cmd.Env, cmd.Dir = sb.Env(), "/"
+		var usage guest.Usage
+		cmd.Used = func(u guest.Usage) { usage = u }
+		require.NoError(t, cmd.Run())
+		t.Logf("%+v: %s", usage, script)
+		return usage
+	}
+
+	idle := used("sleep 1")
+	assert.GreaterOrEqual(t, idle.RunTime, time.Second)
+	assert.Less(t, idle.CPUTime, idle.RunTime/2)
+	assert.Positive(t, idle.MemoryPeak)
+	assert.False(t, idle.MemoryShared)
+
+	// The last program keeps 100 MiB until its input ends.
+	holds := used("head -c 104857600 /dev/zero | tail -c 104857600 | wc -c")
+	assert.Greater(t, holds.MemoryPeak, int64(100<<20))
+	assert.Less(t, holds.MemoryPeak, int64(300<<20))
+	assert.Greater(t, holds.CPUTime, 10*time.Millisecond)
+
+	if !sharesMemory {
+		assert.Less(t, used("head -c 104857600 /dev/zero > /root/file; sleep 1; rm /root/file").MemoryPeak, int64(50<<20), "the cache of a file")
+	}
+	assert.Positive(t, used("true").MemoryPeak, "a command shorter than the time between two measures")
+
+	ended := startSh(t, other, "echo started; sleep 2")
+	assert.Equal(t, sharesMemory, used("true").MemoryShared, "beside a command of another step")
+	require.NoError(t, <-ended)
+	assert.False(t, used("true").MemoryShared, "after it")
 }
 
 // TestDiskLimit checks that a write past the disk of the sandbox fails as

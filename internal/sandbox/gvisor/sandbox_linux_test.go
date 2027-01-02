@@ -59,6 +59,41 @@ func TestOpenUsage(t *testing.T) {
 	require.NoError(t, closeAll(memory, disk))
 }
 
+// TestMeasureMemory checks that a measure finds the memory that the sandbox
+// uses at its begin, at its end, and at a measure of the watch meanwhile, and
+// not what it used before, and that the end of the sandbox keeps what it
+// found.
+func TestMeasureMemory(t *testing.T) {
+	fd, err := unix.MemfdCreate("runsc-memory", unix.MFD_CLOEXEC)
+	require.NoError(t, err)
+	memory := os.NewFile(uintptr(fd), "memory")
+	use := func(n int64) {
+		require.NoError(t, memory.Truncate(0))
+		_, err := memory.WriteAt(make([]byte, n), 0)
+		require.NoError(t, err)
+	}
+	s := &Sandbox{memory: memory}
+
+	use(4 << 20)
+	first := s.MeasureMemory()
+	use(1 << 20)
+	assert.Equal(t, int64(4<<20), first(), "the memory at the begin")
+
+	second, third := s.MeasureMemory(), s.MeasureMemory()
+	use(3 << 20)
+	assert.Equal(t, int64(3<<20), s.usedMemory())
+	use(1 << 20)
+	assert.Equal(t, int64(3<<20), second(), "the memory at a measure of the watch")
+	use(5 << 20)
+	assert.Equal(t, int64(5<<20), third(), "the memory at the end")
+	assert.Equal(t, int64(3<<20), second(), "a measure that ended")
+
+	last := s.MeasureMemory()
+	require.NoError(t, memory.Close())
+	s.memory = nil
+	assert.Equal(t, int64(5<<20), last(), "a sandbox that ended")
+}
+
 // TestAnswerFailure checks that a sandbox ends, with the reason, when the
 // owner cannot answer a request of init, which would wait for the answer
 // forever.

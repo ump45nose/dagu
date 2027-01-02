@@ -1006,6 +1006,27 @@ func TestToNodeMapsStatuses(t *testing.T) {
 	}
 }
 
+// A figure of a step that is not known is absent, and not 0.
+func TestNodeUsage(t *testing.T) {
+	t.Parallel()
+
+	encoded, err := json.Marshal(toNode(&ir.Node{
+		Step:  ir.Step{Name: "test"},
+		Usage: &ir.StepUsage{MemoryPeak: 3 << 30, MemoryLimit: 4 << 30, MemoryShared: true, CPUTimeMs: 3200, CPULimit: 2, RunTimeMs: 2000},
+	}).Usage)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"memoryPeak": 3221225472, "memoryLimit": 4294967296, "memoryShared": true, "cpuTimeMs": 3200, "cpuLimit": 2, "runTimeMs": 2000}`, string(encoded))
+
+	encoded, err = json.Marshal(toNode(&ir.Node{
+		Step:  ir.Step{Name: "test"},
+		Usage: &ir.StepUsage{MemoryLimit: 4 << 30, CPULimit: 2},
+	}).Usage)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"memoryLimit": 4294967296, "cpuLimit": 2}`, string(encoded))
+
+	assert.Nil(t, toNode(&ir.Node{Step: ir.Step{Name: "test"}}).Usage)
+}
+
 func TestToDAGRunDetailsIncludesBuildMetadata(t *testing.T) {
 	t.Parallel()
 

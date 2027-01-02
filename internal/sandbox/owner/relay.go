@@ -55,6 +55,11 @@ type session struct {
 	// early are the kills at the memory limit while the command started,
 	// one of which may be of its own process group.
 	early []platform.Limit
+	// endMemory ends the measure of the memory of the sandbox while the
+	// command runs, and shared is set once a command of another lease was
+	// measured at the same time. The mu of the owner guards both.
+	endMemory func() int64
+	shared    bool
 	// memory and disk are the limits of the sandbox, which the limits that
 	// init reports name.
 	memory, disk int64
@@ -237,6 +242,7 @@ func (o *owner) relay(s *session, m platform.Machine, streams <-chan net.Conn, s
 		_ = stream.Close()
 	}()
 	r := wire.NewHostReader(stream)
+	defer o.addMemory(s, wire.Usage{})
 	for {
 		msg, err := r.Read()
 		o.flush(s)
@@ -258,6 +264,9 @@ func (o *owner) relay(s *session, m platform.Machine, streams <-chan net.Conn, s
 			case <-atLimit:
 			case <-time.After(endTimeout):
 			}
+			if usage := o.addMemory(s, wire.Usage{}); usage.MemoryPeak > 0 {
+				_ = s.client.Write(usage)
+			}
 			return
 		}
 		if limit, ok := s.limitOf(msg); ok {
@@ -273,6 +282,12 @@ func (o *owner) relay(s *session, m platform.Machine, streams <-chan net.Conn, s
 			if text, full := m.FullDisk(since); full {
 				_ = s.client.Write(wire.Limit{Kind: wire.LimitDisk, Text: text})
 			}
+		}
+		switch known := msg.(type) {
+		case wire.Started:
+			o.measureMemory(s, m)
+		case wire.Usage:
+			msg = o.addMemory(s, known)
 		}
 		if s.client.Write(msg) != nil {
 			return
@@ -314,6 +329,37 @@ func (s *session) limitOf(msg wire.Message) (wire.Limit, bool) {
 		return wire.Limit{Kind: wire.LimitDisk, Text: fmt.Sprintf("the sandbox used nearly all of its disk of %s; a write past it fails as on a full disk", sandbox.FormatSize(s.disk))}, true
 	}
 	return wire.Limit{}, false
+}
+
+// measureMemory begins to measure the memory of the sandbox m for the command
+// of s, which started. The commands of other leases that are measured then
+// share the memory with it.
+func (o *owner) measureMemory(s *session, m platform.Machine) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	s.endMemory = m.MeasureMemory()
+	for other := range o.sessions {
+		if other.endMemory != nil && other.lease != s.lease {
+			other.shared, s.shared = true, true
+		}
+	}
+}
+
+// addMemory ends the measure for the command of s, if it runs, and returns
+// usage with the memory that it found. Where it finds none, init measured the
+// memory of the command.
+func (o *owner) addMemory(s *session, usage wire.Usage) wire.Usage {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	usage.MemoryShared = false
+	if s.endMemory == nil {
+		return usage
+	}
+	if peak := s.endMemory(); peak > 0 {
+		usage.MemoryPeak, usage.MemoryShared = peak, s.shared
+	}
+	s.endMemory = nil
+	return usage
 }
 
 // started records the process group of the command of s, once the client

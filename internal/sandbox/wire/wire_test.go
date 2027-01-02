@@ -75,6 +75,8 @@ func TestMessagesRoundTrip(t *testing.T) {
 		wire.Dial{Host: "2001:db8::1", Port: 8443},
 		wire.DialService{Port: 41873},
 		wire.Found{Paths: []string{"/usr/local/bin/claude", ""}},
+		wire.Usage{CPUTime: 90 * time.Millisecond, RunTime: 2 * time.Second, MemoryPeak: 5 << 30, MemoryShared: true},
+		wire.Usage{},
 	}
 	fromInit := slices.Concat(relayed, []wire.Message{
 		wire.OutOfMemory{Killed: 2},
@@ -151,6 +153,8 @@ func TestHostReaderRefuses(t *testing.T) {
 		"a relative path found":               frame(found, slices.Concat(binary.BigEndian.AppendUint32(nil, 1), binary.BigEndian.AppendUint32(nil, 3), []byte("bin"))),
 		"a relative folder forgotten":         frame(forgot, slices.Concat(binary.BigEndian.AppendUint32(nil, 1), binary.BigEndian.AppendUint32(nil, 3), []byte("web"))),
 		"an unclean folder forgotten":         frame(forgot, slices.Concat(binary.BigEndian.AppendUint32(nil, 1), binary.BigEndian.AppendUint32(nil, 6), []byte("/w/../"))),
+		"a use of less than nothing":          frame(typeOf(t, wire.Usage{}), slices.Concat([]byte{0x80}, make([]byte, 24))),
+		"a use that is cut":                   frame(typeOf(t, wire.Usage{}), make([]byte, 24)),
 		"too many folders forgotten":          frame(forgot, binary.BigEndian.AppendUint32(nil, wire.MaxForget+1)),
 	} {
 		_, err := wire.NewHostReader(bytes.NewReader(stream)).Read()
@@ -272,6 +276,7 @@ func TestWriterRefuses(t *testing.T) {
 		wire.Start{Args: []string{"true"}, Setup: strings.ToUpper(setupName)},
 		wire.Resize{},
 		wire.OutOfMemory{},
+		wire.Usage{RunTime: -1},
 		wire.Limit{Text: "no kind"},
 	} {
 		assert.ErrorIs(t, w.Write(m), wire.ErrInvalid, "%T", m)

@@ -586,7 +586,11 @@ func (o *owner) advance() {
 		o.leases[l.id] = l
 		o.markUsed()
 		o.changing()
-		o.reply(l, ownerwire.Reply{Ready: &ownerwire.Ready{Lease: l.id, Env: o.img.Env, Image: o.record.Image, Digest: o.record.Digest}})
+		o.reply(l, ownerwire.Reply{Ready: &ownerwire.Ready{
+			Lease: l.id, Env: o.img.Env, Image: o.record.Image, Digest: o.record.Digest,
+			// A sandbox gets no more CPUs than this process may use.
+			CPUs: min(o.record.Settings.CPUs, runtime.NumCPU()), Memory: o.record.Settings.Memory,
+		}})
 		o.queue = o.queue[1:]
 	}
 }
