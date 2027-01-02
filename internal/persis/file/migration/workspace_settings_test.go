@@ -253,14 +253,7 @@ func TestRunGivesNamespacesWorkspaceSettings(t *testing.T) {
 		ID: "d", Scope: incident.PolicyScopeDAG, DAGName: "invoices", Enabled: true, InheritParent: true,
 	}))
 
-	// An open incident of billing's invoices moves; one of the default
-	// namespace's cleanup, labelled billing after an earlier release, stays.
-	for _, dag := range []string{"invoices", "cleanup"} {
-		require.NoError(t, v2.incidents.SaveState(ctx, &incident.IncidentState{
-			ID: dag, ProviderID: "pd", PolicyID: "global", Workspace: "billing", DAGName: dag,
-			DedupKey: dag, Status: incident.IncidentStatusOpen, OpenedAt: time.Now(),
-		}))
-	}
+	putIncident(t, v2.incidents, "pd", "billing", "invoices")
 
 	require.NoError(t, newStateMigrator(t, in.cfg).Run(ctx))
 
@@ -307,10 +300,8 @@ func TestRunGivesNamespacesWorkspaceSettings(t *testing.T) {
 	assert.Equal(t, []string{"global"}, policyIDs(policies))
 	_, err = billingPolicies.GetPolicySet(ctx, incident.PolicyScopeDAG, "", "invoices")
 	require.NoError(t, err)
-	_, err = billingPolicies.GetState(ctx, "pd", "invoices")
+	_, err = billingPolicies.GetState(ctx, "pd", "dagu:invoices")
 	require.NoError(t, err)
-	_, err = billingPolicies.GetState(ctx, "pd", "cleanup")
-	require.Error(t, err)
 
 	conSettings, conSecrets := open("con-2")
 	assert.Equal(t, "con-value", resolve(conSecrets, "con/only"))

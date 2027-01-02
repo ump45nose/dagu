@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,7 +20,6 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/notification"
 	"github.com/dagucloud/dagu/v3/internal/persis"
 	persisfile "github.com/dagucloud/dagu/v3/internal/persis/file"
-	filedagrun "github.com/dagucloud/dagu/v3/internal/persis/file/dagrun"
 	"github.com/dagucloud/dagu/v3/internal/persis/file/namespaceregistry"
 	"github.com/dagucloud/dagu/v3/internal/profile"
 	"github.com/dagucloud/dagu/v3/internal/secret"
@@ -94,8 +92,6 @@ type namespaceSettings struct {
 	incidents     incident.Store
 	// views is the raw collection, so a view moves with its ID and times.
 	views persis.Collection
-	// runsDir is the directory of the namespace's run records.
-	runsDir string
 }
 
 func openSettings(cfg *config.Config, server *persisfile.ServerStores, name string) (*namespaceSettings, error) {
@@ -124,7 +120,6 @@ func openSettings(cfg *config.Config, server *persisfile.ServerStores, name stri
 		notifications: notifications,
 		incidents:     incidents,
 		views:         backend.Collection(persis.CollectionViews),
-		runsDir:       settings.Paths.DAGRunsDir,
 	}, nil
 }
 
@@ -155,9 +150,7 @@ func moveWorkspaceSettings(
 	if err := moveRoutes(ctx, from.notifications, to.notifications, ws, p.MigratedDAGs, held); err != nil {
 		return err
 	}
-	if err := movePolicies(
-		ctx, from.incidents, to.incidents, ws, workspaces, p.MigratedDAGs, from.runsDir, to.runsDir, held,
-	); err != nil {
+	if err := movePolicies(ctx, from.incidents, to.incidents, ws, workspaces, p.MigratedDAGs, held); err != nil {
 		return err
 	}
 	if err := moveViews(ctx, from.views, to.views, ws, held); err != nil {
@@ -608,8 +601,7 @@ func inheritsRoutes(own *notification.RouteSet) bool {
 // dags, and the open incidents whose label names ws among workspaces. The
 // policies follow the rule of moveRoutes.
 func movePolicies(
-	ctx context.Context, from, to incident.Store, ws string, workspaces, dags []string, fromRuns, toRuns string,
-	held func() error,
+	ctx context.Context, from, to incident.Store, ws string, workspaces, dags []string, held func() error,
 ) error {
 	if _, err := to.GetPolicySet(ctx, incident.PolicyScopeGlobal, "", ""); errors.Is(err, incident.ErrPolicySetNotFound) {
 		global, err := policySet(ctx, from, incident.PolicyScopeGlobal, "", "")
@@ -661,9 +653,7 @@ func movePolicies(
 		return err
 	}
 	for _, state := range states {
-		// After version 3 a workspace label is an ordinary label, so an
-		// incident moves only when its DAG's runs are the namespace's alone.
-		if workspaceOfLabel(workspaces, state.Workspace) != ws || !runsOnlyIn(toRuns, fromRuns, state.DAGName) {
+		if workspaceOfLabel(workspaces, state.Workspace) != ws {
 			continue
 		}
 		if err := held(); err != nil {
@@ -684,16 +674,6 @@ func movePolicies(
 		}
 	}
 	return nil
-}
-
-// runsOnlyIn reports whether the runs of the DAG called name are in the run
-// directory toRuns and not in fromRuns.
-func runsOnlyIn(toRuns, fromRuns, name string) bool {
-	in := func(dir string) bool {
-		found, err := exists(filepath.Join(dir, filedagrun.DAGDirName(dir, name)))
-		return err == nil && found
-	}
-	return in(toRuns) && !in(fromRuns)
 }
 
 func policySet(ctx context.Context, store incident.Store, scope incident.PolicyScope, ws, dag string) (*incident.PolicySet, error) {

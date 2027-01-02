@@ -77,7 +77,7 @@ func putSharedProviders(t *testing.T, cfg *config.Config) {
 		Policies: []incident.Policy{{ID: "con", ProviderID: "shared", Enabled: true}},
 	}))
 	putIncident(t, incidents, "open", "billing", "invoices")
-	putIncident(t, incidents, "stays", "billing", "cleanup")
+	putIncident(t, incidents, "stays", "", "cleanup")
 }
 
 func incidentStore(t *testing.T, cfg *config.Config, name string) incident.Store {
@@ -149,23 +149,65 @@ func TestRunGivesNamespacesTheirIncidentProviders(t *testing.T) {
 	}
 	assert.GreaterOrEqual(t, kills, 4, "billing gets three copies and con-2 one")
 
-	billing := incidentStore(t, in.cfg, "billing")
-	pagerDuty := &pagerDutyRequests{t: t}
-	service := incidentservice.New(billing, incidentservice.WithHTTPClient(&http.Client{Transport: pagerDuty}))
-	success := chatbridge.NotificationEvent{
-		Type:   eventstore.TypeDAGRunSucceeded,
-		Status: &ir.DAGRunStatus{Name: "invoices", DAGRunID: "run_2", AttemptID: "a1", Status: ir.Succeeded},
-	}
-	destinations := service.NotificationDestinationsForEvent(success)
-	require.Len(t, destinations, 1)
-	require.True(t, service.FlushNotificationBatch(ctx, destinations[0],
-		chatbridge.NotificationBatch{Events: []chatbridge.NotificationEvent{success}}, false))
 	assert.Equal(t, []map[string]any{
 		{"routing_key": "key-open", "event_action": "resolve", "dedup_key": "dagu:invoices"},
-	}, pagerDuty.bodies)
-	open, err := billing.ListOpenStates(ctx)
+	}, succeed(t, in.cfg, "billing", "invoices"))
+	open, err := incidentStore(t, in.cfg, "billing").ListOpenStates(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, open)
+}
+
+// An open incident goes to the namespace of the workspace that it names, also
+// when another DAG has the same name, and the next successful run of each DAG
+// resolves its own. A DAG needs no runs for it, since a cleanup may have
+// deleted them. An incident of a workspace that is gone stays in the default
+// namespace.
+func TestRunMovesIncidentWithItsWorkspace(t *testing.T) {
+	t.Parallel()
+	in := newWorkspaceInstall(t)
+	in.writeFile(t, "dags/billing-cleanup.yaml", "name: cleanup\nlabels:\n  - workspace: billing\nsteps:\n  - run: echo\n")
+	in.writeRun(t, in.cfg.Paths.DAGRunsDir, "cleanup", "run_b", []string{"workspace=billing"}, 1)
+	in.writeRun(t, in.cfg.Paths.DAGRunsDir, "cleanup", "run_d", nil, 1)
+	in.writeDAG(t, "archive", "billing")
+	incidents := newV2Settings(t, in.cfg).incidents
+	for _, id := range []string{"billing", "none", "gone"} {
+		putProvider(t, incidents, id, "key-"+id)
+	}
+	putIncident(t, incidents, "billing", "billing", "cleanup")
+	putIncident(t, incidents, "billing", "billing", "archive")
+	putIncident(t, incidents, "none", "", "cleanup")
+	putIncident(t, incidents, "gone", "nowhere", "typo")
+
+	require.NoError(t, newStateMigrator(t, in.cfg).Run(context.Background()))
+
+	assert.Equal(t, map[string]string{"billing": "key-billing"}, routingKeys(t, incidentStore(t, in.cfg, "billing")))
+	for _, resolved := range []struct{ namespace, dag, routingKey string }{
+		{"billing", "cleanup", "key-billing"},
+		{"billing", "archive", "key-billing"},
+		{namespace.DefaultName, "cleanup", "key-none"},
+		{namespace.DefaultName, "typo", "key-gone"},
+	} {
+		assert.Equal(t, []map[string]any{
+			{"routing_key": resolved.routingKey, "event_action": "resolve", "dedup_key": "dagu:" + resolved.dag},
+		}, succeed(t, in.cfg, resolved.namespace, resolved.dag), "%s in %s", resolved.dag, resolved.namespace)
+	}
+}
+
+// succeed delivers a successful run of dag in the namespace called name to
+// the incidents there, and returns the requests that PagerDuty gets.
+func succeed(t *testing.T, cfg *config.Config, name, dag string) []map[string]any {
+	t.Helper()
+	pagerDuty := &pagerDutyRequests{t: t}
+	service := incidentservice.New(incidentStore(t, cfg, name), incidentservice.WithHTTPClient(&http.Client{Transport: pagerDuty}))
+	success := chatbridge.NotificationEvent{
+		Type:   eventstore.TypeDAGRunSucceeded,
+		Status: &ir.DAGRunStatus{Name: dag, DAGRunID: "run_2", AttemptID: "a1", Status: ir.Succeeded},
+	}
+	for _, destination := range service.NotificationDestinationsForEvent(success) {
+		require.True(t, service.FlushNotificationBatch(context.Background(), destination,
+			chatbridge.NotificationBatch{Events: []chatbridge.NotificationEvent{success}}, false))
+	}
+	return pagerDuty.bodies
 }
 
 // pagerDutyRequests answers each request as PagerDuty does and keeps its
