@@ -179,6 +179,8 @@ func TestWritesJSONFormatOptions(t *testing.T) {
 		"OutputFormatEqual": {providerConfig{flags: map[string]any{"output-format=json": true}}, true},
 		"InlineFlagOff":     {providerConfig{flags: map[string]any{"output-format=json": false}}, false},
 		"FormatJSON":        {providerConfig{flags: map[string]any{"format": "json"}}, true},
+		"MixedCase":         {providerConfig{flags: map[string]any{"Output_Format": "json"}}, true},
+		"PiMode":            {providerConfig{flags: map[string]any{"mode": "json"}}, true},
 		"OtherNamedJSON":    {providerConfig{flags: map[string]any{"input-format": "json"}}, false},
 		"ArgsProvider":      {providerConfig{args: []string{"json"}}, false},
 		"ArgsFormat":        {providerConfig{args: []string{"--output-format", "json"}}, true},
@@ -186,6 +188,14 @@ func TestWritesJSONFormatOptions(t *testing.T) {
 		"ArgsNamedJSON":     {providerConfig{args: []string{"--json"}}, true},
 		"ArgsJSONSchema":    {providerConfig{args: []string{"--json-schema", "{}"}}, true},
 		"ArgsOtherFormat":   {providerConfig{args: []string{"--input-format", "json"}}, false},
+		"ArgsMixedCase":     {providerConfig{args: []string{"--OUTPUT_FORMAT", "json"}}, true},
+		"ArgsPiMode":        {providerConfig{args: []string{"--mode=json"}}, true},
+		"ArgsShort":         {providerConfig{args: []string{"-o", "stream-json"}}, true},
+		"ArgsAfterEnd":      {providerConfig{args: []string{"--", "--output-format", "json"}}, false},
+		"MappedFlag": {providerConfig{
+			definition: &ir.HarnessDefinition{OptionFlags: map[string]string{"reply": "--output-format"}},
+			flags:      map[string]any{"reply": "json"},
+		}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -194,9 +204,8 @@ func TestWritesJSONFormatOptions(t *testing.T) {
 	}
 }
 
-// A provider named json still gets the schema with its task and a correction
-// of a reply that is not bare JSON (Spec 067, "Typed reply"). The fence is
-// allowed, so the reply is read as JSON by Dagu.
+// A provider named json still gets the schema with its task, and its fenced
+// reply is the JSON alone (Spec 067, "Typed reply").
 func TestTypedReplyProviderNamedJSON(t *testing.T) {
 	t.Parallel()
 	if goruntime.GOOS == "windows" {

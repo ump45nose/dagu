@@ -18,7 +18,6 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/agentcli"
 	"github.com/dagucloud/dagu/v3/internal/cmn/fileutil"
 	"github.com/dagucloud/dagu/v3/internal/cmn/jsonutil"
-	"github.com/dagucloud/dagu/v3/internal/ir"
 	"github.com/dagucloud/dagu/v3/internal/runtime"
 	"github.com/dagucloud/dagu/v3/internal/runtime/builtin/internal/agentstep"
 )
@@ -48,10 +47,11 @@ var (
 	// no "-" or "_".
 	jsonOptions = []string{"json", "jsonschema", "outputschema"}
 	// formatOptions are the options whose value chooses the form of the
-	// stdout of the CLI, in lower case with no "-" or "_". Only they get
-	// a JSON value: any other value, such as a provider whose name is
-	// json, leaves the text of the reply as it is.
-	formatOptions = []string{"format", "outputformat"}
+	// stdout of the CLI, in lower case with no "-" or "_": mode is that of
+	// pi, and o the short form of output-format in gemini and qwen. Only
+	// they get a JSON value: any other value, such as a model whose name
+	// is json, leaves the text of the reply as it is.
+	formatOptions = []string{"format", "outputformat", "mode", "o"}
 	// jsonFormats are the values of formatOptions that choose JSON.
 	jsonFormats = []string{"json", "jsonl", "stream-json"}
 )
@@ -87,41 +87,12 @@ func (e *harnessExecutor) stepTypedReply() (*typedReply, error) {
 }
 
 // writesJSON reports whether an option of the attempt makes its CLI write
-// JSON of its own form to stdout.
+// JSON of its own form to stdout. It reads the options as the CLI gets them,
+// so a key that Dagu reads itself, such as provider, is none, and a key that
+// option_flags renames is the option that it names.
 func (cfg providerConfig) writesJSON() bool {
-	for key, value := range cfg.flags {
-		if value == false {
-			continue
-		}
-		if flagWritesJSON(key, value) {
-			return true
-		}
-	}
-	withArgs, _ := cfg.flags[ir.HarnessArgsKey].([]string)
-	args := slices.Concat(cfg.args, withArgs)
-	if cfg.definition != nil {
-		args = slices.Concat(cfg.definition.PrefixArgs, args)
-	}
-	return argsWriteJSON(args)
-}
-
-// flagWritesJSON reports whether key with value, a key and value of an
-// attempt, makes its CLI write JSON of its own form. A key that carries its
-// value after an "=", as output-format=json, is checked by that value.
-func flagWritesJSON(key string, value any) bool {
-	option, inline, hasInline := strings.Cut(strings.TrimLeft(strings.TrimSpace(key), "-"), "=")
-	name := optionName(option)
-	if slices.Contains(jsonOptions, name) {
-		return true
-	}
-	if !slices.Contains(formatOptions, name) {
-		return false
-	}
-	if hasInline {
-		return slices.Contains(jsonFormats, inline)
-	}
-	text, ok := value.(string)
-	return ok && slices.Contains(jsonFormats, text)
+	inv := cfg.invocation()
+	return argsWriteJSON(slices.Concat(inv.PrefixArgs, cfg.args, inv.Flags(cfg.flags)))
 }
 
 // argsWriteJSON reports whether args hold an option that makes a CLI write
