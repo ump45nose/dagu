@@ -285,6 +285,31 @@ func TestRunMovesSymlinkedDirAsLink(t *testing.T) {
 	}
 }
 
+// A link that leads nowhere in place of a folder of records, as while its
+// disk is away, does not stop the migration. It stays where v2 reads it, and
+// the report lists it.
+func TestRunLeavesLinkThatLeadsNowhere(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symbolic links needs a privilege on Windows")
+	}
+	t.Parallel()
+	in := newWorkspaceInstall(t)
+	notifications := filepath.Join(in.cfg.Paths.DataDir, "notifications")
+	link := filepath.Join(notifications, "routes")
+	require.NoError(t, os.MkdirAll(notifications, 0o750))
+	require.NoError(t, os.Symlink(filepath.Join(in.root, "disk", "routes"), link))
+
+	require.NoError(t, newStateMigrator(t, in.cfg).Run(context.Background()))
+
+	_, err := os.Lstat(link)
+	require.NoError(t, err)
+	report, _, err := ReadReport(in.cfg)
+	require.NoError(t, err)
+	moved := slices.IndexFunc(report.Moves, func(mv ReportMove) bool { return mv.From == notifications })
+	require.GreaterOrEqual(t, moved, 0)
+	assert.Equal(t, []string{link}, report.Moves[moved].Stays)
+}
+
 // A linked v2 directory that holds state that stays, as the log directory
 // holds the admin logs, keeps the namespace's entries on the disk it leads
 // to: they move beside the admin logs into the directory a namespace's state

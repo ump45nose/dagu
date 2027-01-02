@@ -549,11 +549,14 @@ func stateMoves(cfg *config.Config) ([]ReportMove, error) {
 			}
 			for _, entry := range entries {
 				path := filepath.Join(dir.V2, entry.Name())
-				// A file that stays is a lock file or moves on its own, and a
-				// lock directory holds no state. The namespace's own directory
-				// in a path set apart is where the state goes.
-				if entry.IsDir() && !isLockDir(entry.Name()) &&
-					stays(dir, kept, path, entry) && !isOrHolds(path, []string{dir.Dir}) {
+				// A lock directory holds no state, and the namespace's own
+				// directory in a path set apart is where the state goes.
+				if isLockDir(entry.Name()) || !stays(dir, kept, path, entry) || isOrHolds(path, []string{dir.Dir}) {
+					continue
+				}
+				// A file that stays is a lock file or moves on its own. What a
+				// link that cannot be followed leads to may be a directory.
+				if target, err := os.Stat(path); err != nil || target.IsDir() {
 					mv.Stays = append(mv.Stays, path)
 				}
 			}

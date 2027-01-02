@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/cmn/config"
 	"github.com/dagucloud/dagu/v3/internal/ir"
 	"github.com/dagucloud/dagu/v3/internal/namespace"
+	"github.com/dagucloud/dagu/v3/internal/notification"
 	"github.com/dagucloud/dagu/v3/internal/persis"
 	persisfile "github.com/dagucloud/dagu/v3/internal/persis/file"
 	"github.com/dagucloud/dagu/v3/internal/persis/file/namespaceregistry"
@@ -166,6 +168,83 @@ func TestUndoGivesBackTheOnlySetting(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, v2, contents(t, cfg, cfg.Paths.DataDir))
+		})
+	}
+}
+
+// v2 reads a folder of records through a symbolic link, such as one to
+// another disk. The records behind it reach the default namespace, and v2
+// again after an undo.
+func TestUndoGivesBackLinkedFolders(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symbolic links needs a privilege on Windows")
+	}
+	t.Parallel()
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name     string
+		relative bool
+	}{
+		{name: "Absolute"},
+		{name: "Relative", relative: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			cfg := v2Install(root)
+			v2, settings := persisfile.NewBackend(cfg.Paths), newV2Settings(t, cfg)
+			putChannel(t, settings.notifications, "ops", "ops", "ops")
+			putDAGRule(t, settings.notifications, "etl", "ops", true)
+			require.NoError(t, settings.notifications.SaveRouteSet(ctx, &notification.RouteSet{
+				ID: "g", Scope: notification.RouteScopeGlobal, Enabled: true,
+				Routes: []notification.Route{{ID: "r", ChannelID: "ops", Enabled: true}},
+			}))
+			putProvider(t, settings.incidents, "pager", "key")
+			putPolicies(t, settings.incidents, "etl", true, "pager")
+			putIncident(t, settings.incidents, "pager", "", "etl")
+			require.NoError(t, v2.Collection(persis.CollectionSchedulerState).Put(ctx, &persis.Record{
+				ID: persis.SchedulerDAGRecordID("etl"), Data: []byte(`{}`),
+			}))
+			saved := make(map[string][]*persis.Record)
+			for _, name := range []string{persis.CollectionNotifications, persis.CollectionIncidents, persis.CollectionSchedulerState} {
+				var err error
+				saved[name], err = listRecords(ctx, v2.Collection(name))
+				require.NoError(t, err)
+			}
+			requireSaved := func(backend *persisfile.Backend) {
+				t.Helper()
+				for name, records := range saved {
+					for _, want := range records {
+						got, err := backend.Collection(name).Get(ctx, want.ID)
+						require.NoError(t, err, want.ID)
+						assert.Equal(t, string(want.Data), string(got.Data))
+					}
+				}
+			}
+			for _, folder := range []string{
+				"notifications/channels", "notifications/dags", "notifications/routes",
+				"incidents/policies", "incidents/providers", "incidents/states", "scheduler/dags",
+			} {
+				link, target := filepath.Join(cfg.Paths.DataDir, folder), filepath.Join(root, "disk", folder)
+				require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o750))
+				require.NoError(t, os.Rename(link, target))
+				if tc.relative {
+					var err error
+					target, err = filepath.Rel(filepath.Dir(link), target)
+					require.NoError(t, err)
+				}
+				require.NoError(t, os.Symlink(target, link))
+			}
+			requireSaved(v2)
+
+			update(t, cfg)
+			paths, err := persisfile.NamespaceStorePaths(cfg, namespace.DefaultName)
+			require.NoError(t, err)
+			requireSaved(persisfile.NewNamespaceBackend(paths))
+
+			_, err = NewUndo(cfg, &fakeServices{}).Run(ctx)
+			require.NoError(t, err)
+			requireSaved(v2)
 		})
 	}
 }

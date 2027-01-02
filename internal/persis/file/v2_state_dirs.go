@@ -83,7 +83,7 @@ func NamespaceV2StateDirs(cfg *config.Config, to config.NamespacePaths) []V2Stat
 		if len(spec.idPrefixes) > 0 {
 			// The directory also holds server-wide records or a monitor's
 			// state.
-			holds = holdsRecords(spec.idPrefixes)
+			holds = holdsRecords(spec.dir, spec.idPrefixes)
 		}
 		add(spec.dir, toSpecs[name].dir, holds)
 	}
@@ -111,13 +111,15 @@ func V2RecordsDir(cfg *config.Config, name, prefix string) string {
 	return filepath.Join(dir, escapeSegment(strings.TrimSuffix(prefix, "/"), true))
 }
 
-// holdsRecords reports whether an entry of a collection directory holds
-// records whose IDs begin with one of prefixes.
-func holdsRecords(prefixes []string) func(fs.DirEntry) bool {
+// holdsRecords reports whether an entry of dir, a collection directory, holds
+// records whose IDs begin with one of prefixes. A link to a directory counts
+// as the directory.
+func holdsRecords(dir string, prefixes []string) func(fs.DirEntry) bool {
 	return func(entry fs.DirEntry) bool {
+		target, err := os.Stat(filepath.Join(dir, entry.Name()))
 		var id string
 		switch {
-		case entry.IsDir():
+		case entry.IsDir() || (err == nil && target.IsDir()):
 			id = segmentFromName(entry.Name(), true) + "/"
 		case strings.HasSuffix(entry.Name(), ".json"):
 			id = relPathToID(entry.Name())
