@@ -67,6 +67,43 @@ func stateMovePlanner(cfg *config.Config) func(context.Context) ([]move, error) 
 	}
 }
 
+// movesFile reports whether stateMovePlanner would move a file. Unlike the
+// planner, which may make a link first, it changes nothing. Empty directories,
+// which a release may create before the migration, do not count. What cannot be
+// read counts, since a needless copy costs little.
+func movesFile(cfg *config.Config) bool {
+	dirs := persisfile.DefaultNamespaceV2StateDirs(cfg)
+	for i, dir := range dirs {
+		if found, err := exists(dir.V2); err == nil && !found {
+			continue
+		}
+		entries, err := os.ReadDir(dir.V2)
+		if err != nil {
+			// A file, or a directory that cannot be read.
+			return true
+		}
+		kept := keptPaths(cfg, dirs, i)
+		for _, entry := range entries {
+			path := filepath.Join(dir.V2, entry.Name())
+			if !stays(dir, kept, path, entry) && holdsFile(path) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// holdsFile reports whether path is or holds anything but directories, or
+// something that cannot be read.
+func holdsFile(path string) bool {
+	return filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			err = fs.ErrExist
+		}
+		return err
+	}) != nil
+}
+
 // planDir moves dir.V2 to dir.Dir in one move when it can. It moves each
 // entry on its own when only some entries belong in dir.Dir, when dir.Dir
 // exists, or when dir.V2 holds a path in kept, whose entries stay.

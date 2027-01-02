@@ -146,6 +146,30 @@ func TestUndoGivesBackWhatTheUpdateMoved(t *testing.T) {
 	assert.Equal(t, v2, contents(t, in.cfg, in.root))
 }
 
+// A v2 install that holds only one setting gets it back, also when the copy
+// does not hold its store, as for a notification channel.
+func TestUndoGivesBackTheOnlySetting(t *testing.T) {
+	t.Parallel()
+	for name, put := range map[string]func(t *testing.T, v2 v2Settings){
+		"Secret":  func(t *testing.T, v2 v2Settings) { v2.putSecret(t, "", "db/pass", "pass") },
+		"Channel": func(t *testing.T, v2 v2Settings) { putChannel(t, v2.notifications, "ops", "ops", "ops") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfg := v2Install(t.TempDir())
+			put(t, newV2Settings(t, cfg))
+			v2 := contents(t, cfg, cfg.Paths.DataDir)
+			update(t, cfg)
+			require.NotEqual(t, v2, contents(t, cfg, cfg.Paths.DataDir))
+
+			_, err := NewUndo(cfg, &fakeServices{}).Run(context.Background())
+			require.NoError(t, err)
+
+			assert.Equal(t, v2, contents(t, cfg, cfg.Paths.DataDir))
+		})
+	}
+}
+
 // An undo killed at any of its moves gives each v2 file back as it was when
 // it runs again.
 func TestUndoKilledAtAMoveFinishesWhenRunAgain(t *testing.T) {

@@ -83,10 +83,10 @@ func restoreStores(cfg *config.Config) []restoreStore {
 }
 
 // saveRestorePoint saves the copy once, for an install that v2 left as it
-// was: one that holds v2 state, and that no release with namespaces has
-// migrated in part or in full, so that the copy is v2's. A copy saved
-// before stays. It runs under the lock, after the waits and before the first
-// change.
+// was: one that has a file to move, or an account or workspace, and that no
+// release with namespaces has migrated in part or in full, so that the copy is
+// v2's. A copy saved before stays. It runs under the lock, after the waits and
+// before the first change.
 func (m *Migrator) saveRestorePoint(ctx context.Context, status statusFile, found bool, held func() error) error {
 	dir := m.journal.path(restorePointDirName)
 	if saved, err := exists(filepath.Join(dir, restoreFileName)); err != nil || saved {
@@ -98,13 +98,8 @@ func (m *Migrator) saveRestorePoint(ctx context.Context, status statusFile, foun
 	if _, planned, err := m.journal.readPlan(); err != nil || planned {
 		return err
 	}
-	// No plan has recorded the moves of v2's run directories yet.
-	var runs planFile
-	for _, dir := range m.runsDirs {
-		runs.Moves = append(runs.Moves, move{From: dir})
-	}
-	if v2, err := m.heldV2State(ctx, runs, true, false); err != nil || !v2 {
-		return err
+	if !m.movesFile() && !m.hasV2Records(ctx) {
+		return nil
 	}
 	return m.copySettings(ctx, dir, held)
 }

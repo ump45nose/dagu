@@ -82,10 +82,13 @@ func TestRunSavesNoRestorePoint(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
+		// dirs are empty directories in the data directory.
+		dirs []string
 		// journal writes what an earlier release recorded.
 		journal func(t *testing.T, j journal)
 	}{
 		{name: "NewInstall"},
+		{name: "EmptyDirectories", dirs: []string{"dag-runs/etl", "notifications/channels", "secrets"}},
 		{name: "Migrated", journal: func(t *testing.T, j journal) {
 			require.NoError(t, j.writeStatus(statusFile{Phase: phaseDone, Version: 6}))
 		}},
@@ -102,6 +105,9 @@ func TestRunSavesNoRestorePoint(t *testing.T) {
 			cfg := v2Install(t.TempDir())
 			m := New(cfg, &fakeServices{}, noLiveRuns)
 			m.planMoves = lastPlan(nil)
+			for _, dir := range tc.dirs {
+				require.NoError(t, os.MkdirAll(filepath.Join(cfg.Paths.DataDir, dir), 0o750))
+			}
 			if tc.journal != nil {
 				// The data held a run of v2 before an earlier release
 				// migrated it.

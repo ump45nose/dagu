@@ -167,6 +167,8 @@ type Migrator struct {
 	// its store can read exists, which only an install that ran before
 	// holds when migration starts.
 	hasV2Records func(context.Context) bool
+	// movesFile reports whether the first plan has a file to move.
+	movesFile func() bool
 	// runsDirs are v2's directories of run records, ephemeral ones too.
 	runsDirs []string
 	// dataDir holds the namespace registry.
@@ -282,6 +284,7 @@ func New(cfg *config.Config, services serviceregistry.ServiceRegistry, runs Runs
 		progress:  Progress{Phase: phaseStarting},
 
 		hasV2Records: v2RecordsReader(cfg),
+		movesFile:    func() bool { return movesFile(cfg) },
 		runsDirs:     v2RunsDirs(cfg),
 		dataDir:      cfg.Paths.DataDir,
 		restored:     restoreStores(cfg),
@@ -537,7 +540,7 @@ func (m *Migrator) migrateLocked(ctx context.Context, ticks <-chan time.Time) er
 		if plan.Version == firstPlanVersion && m.fromV2 == nil {
 			m.fromV2 = plan.FromV2
 			if plan.FromV2 == nil {
-				held, err := m.heldV2State(ctx, plan, false, false)
+				held, err := m.heldV2State(ctx, plan, false)
 				if err != nil {
 					return err
 				}
@@ -880,7 +883,7 @@ func (m *Migrator) loadOrPlan(ctx context.Context, version int, held func() erro
 	}
 	plan = planFile{Version: version, Moves: moves}
 	if version == firstPlanVersion {
-		fromV2, err := m.heldV2State(ctx, plan, true, true)
+		fromV2, err := m.heldV2State(ctx, plan, true)
 		if err != nil {
 			return planFile{}, err
 		}
@@ -1045,9 +1048,9 @@ func (m *Migrator) publishHeld(progress Progress, held func() error) error {
 // heldV2State reports whether the data directory held v2 state when
 // migration started: a run that plan moves, or, when accounts is set, a
 // user, API key, or v2 workspace, which a fresh install creates only after
-// migration. A move's destination counts only when destinations is set: a
-// release with namespaces may have written runs there since.
-func (m *Migrator) heldV2State(ctx context.Context, plan planFile, accounts, destinations bool) (bool, error) {
+// migration. A move's destination does not count: a release with namespaces
+// may have written runs there since.
+func (m *Migrator) heldV2State(ctx context.Context, plan planFile, accounts bool) (bool, error) {
 	if accounts && m.hasV2Records(ctx) {
 		return true, nil
 	}
@@ -1065,17 +1068,11 @@ func (m *Migrator) heldV2State(ctx context.Context, plan planFile, accounts, des
 			default:
 				continue
 			}
-			roots := []string{mv.From}
-			if destinations {
-				roots = append(roots, mv.To)
+			if hasRun(ctx, mv.From, layout) {
+				return true, nil
 			}
-			for _, root := range roots {
-				if hasRun(ctx, root, layout) {
-					return true, nil
-				}
-				if err := ctx.Err(); err != nil {
-					return false, err
-				}
+			if err := ctx.Err(); err != nil {
+				return false, err
 			}
 		}
 	}
