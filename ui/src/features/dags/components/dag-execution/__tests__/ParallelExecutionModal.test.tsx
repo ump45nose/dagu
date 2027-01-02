@@ -3,6 +3,7 @@
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NodeStatus, NodeStatusLabel } from '@/api/v1/schema';
 import { ParallelExecutionModal } from '../ParallelExecutionModal';
 
 vi.mock('@/hooks/api', () => ({
@@ -23,6 +24,18 @@ function renderModal() {
       onClose={vi.fn()}
       stepName="fan"
       subDAGName="worker"
+      node={{
+        step: { name: 'fan' },
+        status: NodeStatus.Success,
+        statusLabel: NodeStatusLabel.succeeded,
+        stdout: '',
+        stderr: '',
+        startedAt: '',
+        finishedAt: '',
+        retryCount: 0,
+        doneCount: 0,
+        subRuns,
+      }}
       subRuns={subRuns}
       onSelectSubRun={vi.fn()}
       rootDagName="example"

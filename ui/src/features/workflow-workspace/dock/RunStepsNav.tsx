@@ -38,7 +38,7 @@ export function RunStepsNav({
   const { handle } = useWorkspaceEditor();
   const { openRunLog, openStep, setTab } = useDockCommands();
   const selected = useDockStep();
-  const subRuns = useStepSubRunsOpener();
+  const subRuns = useStepSubRunsOpener(run.details);
 
   if (!run.hasRun) return null;
   const details = run.details;
@@ -67,7 +67,7 @@ export function RunStepsNav({
     if (node?.nodeRuns) {
       openStep(step, { keepTab: true });
       setTab('nodes', { user: true });
-    } else if (node) subRuns.open(node, details, opts);
+    } else if (node) subRuns.open(node, opts);
   };
 
   return (

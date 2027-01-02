@@ -31,6 +31,7 @@ const approvalTabMock = vi.hoisted(() => vi.fn());
 const humanTasksTabMock = vi.hoisted(() => vi.fn());
 const nodeStatusTableMock = vi.hoisted(() => vi.fn());
 const logViewerMock = vi.hoisted(() => vi.fn());
+const parallelModalMock = vi.hoisted(() => vi.fn());
 const foreachItems = vi.hoisted(() => ({
   list: {
     total: 1,
@@ -105,10 +106,12 @@ vi.mock('react-cookie', () => ({
 vi.mock('../visualization', () => ({
   Graph: ({
     onClickNode,
+    onDoubleClickNode,
     onRightClickNode,
     steps,
   }: {
     onClickNode?: (id: string) => void;
+    onDoubleClickNode?: (id: string) => void;
     onRightClickNode?: (id: string) => void;
     steps?: components['schemas']['Node'][];
   }) => (
@@ -117,6 +120,7 @@ vi.mock('../visualization', () => ({
       <button
         type="button"
         onClick={() => onClickNode?.(toMermaidNodeId('step'))}
+        onDoubleClick={() => onDoubleClickNode?.(toMermaidNodeId('step'))}
       >
         Open step details
       </button>
@@ -136,7 +140,10 @@ vi.mock('../dag-execution', () => ({
     logViewerMock(props);
     return null;
   },
-  ParallelExecutionModal: () => null,
+  ParallelExecutionModal: (props: unknown) => {
+    parallelModalMock(props);
+    return null;
+  },
   StatusUpdateModal: ({
     visible,
     step,
@@ -769,6 +776,37 @@ describe('DAGStatus', () => {
         'exit status 1'
       );
     });
+  });
+
+  // The list of child runs reads them again when its step changes.
+  it('keeps the open list of child runs in sync with live node updates', () => {
+    const runWith = (status: NodeStatus) =>
+      ({
+        ...dagRun,
+        nodes: [
+          {
+            step: { name: 'step', call: 'worker' },
+            status,
+            subRuns: [{ dagRunId: 'w-1' }, { dagRunId: 'w-2' }],
+          },
+        ],
+      }) as components['schemas']['DAGRunDetails'];
+    const { rerender } = render(dagStatusView(runWith(NodeStatus.Failed)));
+    fireEvent.doubleClick(
+      screen.getByRole('button', { name: 'Open step details' })
+    );
+    expect(parallelModalMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        node: expect.objectContaining({ status: NodeStatus.Failed }),
+      })
+    );
+
+    rerender(dagStatusView(runWith(NodeStatus.Running)));
+    expect(parallelModalMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        node: expect.objectContaining({ status: NodeStatus.Running }),
+      })
+    );
   });
 
   it('updates the rendered graph immediately after graph status updates succeed', async () => {

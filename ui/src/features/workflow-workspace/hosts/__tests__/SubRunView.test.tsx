@@ -57,7 +57,7 @@ vi.mock('../../step/useStepRunActions', async (importOriginal) => {
   return {
     ...original,
     useStepRunActions: ({ holder }: { holder: DAGRunDetails }) => {
-      const subRuns = original.useStepSubRunsOpener();
+      const subRuns = original.useStepSubRunsOpener(holder);
       const node = (step: string) =>
         holder.nodes.find((n) => n.step.name === step);
       return {
@@ -68,7 +68,7 @@ vi.mock('../../step/useStepRunActions', async (importOriginal) => {
         }),
         retryStep: (step: string) => command('retry', holder.dagRunId, step),
         setStatus: (step: string) => command('status', holder.dagRunId, step),
-        openSubRun: (step: string) => subRuns.open(node(step)!, holder),
+        openSubRun: (step: string) => subRuns.open(node(step)!),
         dialogs: subRuns.picker,
       };
     },

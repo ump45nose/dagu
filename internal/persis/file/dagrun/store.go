@@ -21,6 +21,7 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/persis"
 	"github.com/dagucloud/dagu/v3/internal/persis/file/runpath"
 	"github.com/dagucloud/dagu/v3/internal/workspace"
+	lru "github.com/hashicorp/golang-lru/v2"
 )
 
 var _ persis.DAGRunStore = (*Store)(nil)
@@ -31,6 +32,11 @@ const defaultRetryCandidateCacheLimit = 2000
 // latest attempt when the latest-attempt pointer is unusable.
 const latestAttemptLookback = 10
 
+// runDirCacheSize is how many runs the store remembers the directory of. It is
+// twice the 1,000 child runs that a step can enqueue, each a root run of its
+// own, so that reading all of them does not push out the first ones.
+const runDirCacheSize = 2000
+
 // Store manages DAG run status files on the local filesystem.
 type Store struct {
 	baseDir         string
@@ -38,7 +44,14 @@ type Store struct {
 	paths           runpath.Mapper
 	cache           *fileutil.Cache[*ir.DAGRunStatus]
 	retryCandidates retryCandidateCache
+	runDirs         *lru.Cache[runDirKey, string] // Directories of the runs that findRun found
 	listTuning      statusListTuning
+}
+
+// runDirKey names a root run of the store.
+type runDirKey struct {
+	dagDir   string // Name of the directory of the DAG
+	dagRunID string
 }
 
 // StoreOption configures filesystem DAG-run storage.
@@ -96,12 +109,14 @@ func newOptions(baseDir string, opts []StoreOption) options {
 // NewStore creates filesystem DAG-run storage.
 func NewStore(baseDir string, opts ...StoreOption) *Store {
 	cfg := newOptions(baseDir, opts)
+	runDirs, _ := lru.New[runDirKey, string](runDirCacheSize) // Fails only without a positive size.
 	return &Store{
 		baseDir:         baseDir,
 		artifactDir:     cfg.artifactDir,
 		paths:           cfg.paths,
 		cache:           cfg.fileCache,
 		retryCandidates: retryCandidateCache{limit: cfg.retryCandidateCacheLimit},
+		runDirs:         runDirs,
 		listTuning:      defaultStatusListTuning,
 	}
 }
@@ -577,10 +592,37 @@ func (store *Store) latestAttemptAfter(ctx context.Context, root DataRoot, cutof
 	return attempt, nil
 }
 
+// findRun finds the directory of a root run once, and then only checks that it
+// is still there. It stays the right one: a run never moves, and CreateAttempt
+// refuses the ID of a run that exists. It is for reads alone. A method that
+// holds the lock of the DAG searches the run history each time.
+func (store *Store) findRun(ctx context.Context, ref ir.DAGRunRef) (*DAGRun, error) {
+	root := store.dataRoot(ref.Name)
+	key := runDirKey{dagDir: root.prefix, dagRunID: ref.ID}
+	if dir, ok := store.runDirs.Get(key); ok {
+		// Another process can have removed the run. An NFS client can answer a
+		// stat from before that for up to a minute, but opens a directory afresh.
+		if f, err := fileutil.Open(dir); err == nil {
+			_ = f.Close()
+			return newDAGRun(dir, root.artifactDir, root.paths)
+		}
+		store.runDirs.Remove(key)
+	}
+
+	run, err := root.FindByDAGRunID(ctx, ref.ID)
+	if err != nil {
+		return nil, err
+	}
+	// The ID in ref can be a part of a longer string, such as a URL, which the
+	// key would keep in memory. The ID of the run is a part of its directory.
+	key.dagRunID = run.dagRunID
+	store.runDirs.Add(key, run.baseDir)
+	return run, nil
+}
+
 // FindAttempt finds the latest attempt by DAG-run ID.
 func (store *Store) FindAttempt(ctx context.Context, ref ir.DAGRunRef) (dagrun.Attempt, error) {
-	root := store.dataRoot(ref.Name)
-	run, err := root.FindByDAGRunID(ctx, ref.ID)
+	run, err := store.findRun(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -591,8 +633,7 @@ func (store *Store) FindAttempt(ctx context.Context, ref ir.DAGRunRef) (dagrun.A
 // ListAttempts returns the visible attempts of a DAG run, newest first,
 // including attempts that hold no status yet.
 func (store *Store) ListAttempts(ctx context.Context, ref ir.DAGRunRef) ([]dagrun.Attempt, error) {
-	root := store.dataRoot(ref.Name)
-	run, err := root.FindByDAGRunID(ctx, ref.ID)
+	run, err := store.findRun(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -602,8 +643,7 @@ func (store *Store) ListAttempts(ctx context.Context, ref ir.DAGRunRef) ([]dagru
 // FindSubAttempt finds a sub dag-run by its ID.
 // It returns the latest attempt for the specified sub DAG-run ID.
 func (store *Store) FindSubAttempt(ctx context.Context, ref ir.DAGRunRef, subDAGRunID string) (dagrun.Attempt, error) {
-	root := store.dataRoot(ref.Name)
-	dagRun, err := root.FindByDAGRunID(ctx, ref.ID)
+	dagRun, err := store.findRun(ctx, ref)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find execution: %w", err)
 	}

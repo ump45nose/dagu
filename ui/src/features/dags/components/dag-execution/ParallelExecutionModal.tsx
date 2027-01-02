@@ -8,12 +8,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { useRemoteNode } from '@/contexts/RemoteNodeContext';
-import { useQuery } from '@/hooks/api';
-import { whenEnabled } from '@/hooks/queryUtils';
 import { ExternalLink, Layers } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { components, StatusLabel } from '../../../../api/v1/schema';
+import { useStepSubRuns } from '../../hooks/useStepSubRuns';
 import { StatusDot } from '../common/StatusDot';
 import { statusLabelText } from '@/lib/status-utils';
 import { I18nText } from '@/i18n/I18nText';
@@ -34,6 +32,8 @@ type Props = {
   onClose: () => void;
   stepName: string;
   subDAGName: string;
+  /** The step as the run has it now, so that the list follows a retry of it */
+  node: components['schemas']['Node'];
   subRuns: SubDAGRun[];
   onSelectSubRun: (subRunIndex: number, openInNewTab?: boolean) => void;
   /** Root DAG name for API calls */
@@ -48,6 +48,7 @@ export function ParallelExecutionModal({
   isOpen,
   onClose,
   subDAGName,
+  node,
   subRuns,
   onSelectSubRun,
   rootDagName,
@@ -59,30 +60,14 @@ export function ParallelExecutionModal({
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilterValue>('all');
   const scrollContainerRef = React.useRef<HTMLDivElement>(null);
-  const remoteNode = useRemoteNode();
-
-  // Determine if this is a nested sub-DAG
-  const isNestedSubDAG = parentDagRunId && parentDagRunId !== rootDagRunId;
 
   // Fetch sub DAG run details with status information
-  const { data: subRunsData } = useQuery(
-    '/dag-runs/{name}/{dagRunId}/sub-dag-runs',
-    whenEnabled(isOpen, {
-      params: {
-        path: {
-          name: rootDagName,
-          dagRunId: rootDagRunId,
-        },
-        query: {
-          remoteNode,
-          parentSubDAGRunId: isNestedSubDAG ? parentDagRunId : undefined,
-        },
-      },
-    }),
-    {
-      refreshInterval: isOpen ? 3000 : 0,
-    }
-  );
+  const subRunsData = useStepSubRuns(node, {
+    rootDagName,
+    rootDagRunId,
+    dagRunId: parentDagRunId,
+    enabled: isOpen,
+  });
 
   // Create a map of dagRunId to status details
   const statusMap = useMemo(() => {

@@ -21,6 +21,7 @@ import {
 import React, { useEffect, useState } from 'react';
 import { useCookies } from 'react-cookie';
 import { Link, useNavigate } from 'react-router-dom';
+import { useSWRConfig } from 'swr';
 import { components, NodeStatus, Status, Stream } from '../../../api/v1/schema';
 import { useConfig } from '../../../contexts/ConfigContext';
 import { useRemoteNode } from '../../../contexts/RemoteNodeContext';
@@ -291,13 +292,14 @@ function DAGStatus({
     dagRunId: '',
     stream: Stream.stdout,
   });
-  // State for parallel execution modal
-  const [parallelExecutionModal, setParallelExecutionModal] = useState<{
-    isOpen: boolean;
-    node?: components['schemas']['Node'];
-  }>({
-    isOpen: false,
-  });
+  // The step whose child runs the parallel execution modal shows. Stored by
+  // name, as the open drawer, so that the modal follows the run.
+  const [parallelStepName, setParallelStepName] = useState<string | undefined>(
+    undefined
+  );
+  const parallelNode = parallelStepName
+    ? displayDAGRun.nodes?.find((node) => node.step.name === parallelStepName)
+    : undefined;
   const client = useClient();
   const dismissModal = () => setModal(false);
 
@@ -378,10 +380,7 @@ function DAGStatus({
         // Check if there are multiple sub runs (parallel execution or repeated)
         if (allSubRuns.length > 1) {
           // Show modal to select which execution to view
-          setParallelExecutionModal({
-            isOpen: true,
-            node: n,
-          });
+          setParallelStepName(n.step.name);
         } else {
           openSubRunAt(n, 0);
         }
@@ -432,6 +431,23 @@ function DAGStatus({
       setChildRunStack((stack) => [...stack, entry]);
     },
     [pushOntoOpenStack]
+  );
+
+  const { mutate } = useSWRConfig();
+  const onChildRunStackChange = React.useCallback(
+    (stack: SubRunStackEntry[]) => {
+      setChildRunStack(stack);
+      // A person can set the status of an ended child run there. That changes
+      // no step of this run, so the lists of child runs are read again.
+      if (stack.length === 0) {
+        void mutate(
+          (key) =>
+            Array.isArray(key) &&
+            key[1] === '/dag-runs/{name}/{dagRunId}/sub-dag-runs'
+        );
+      }
+    },
+    [mutate]
   );
 
   // Opens one of a node's child runs. A plain click stacks it; callers pass
@@ -816,7 +832,7 @@ function DAGStatus({
             rootDAGRunId={displayDAGRun.rootDAGRunId || displayDAGRun.dagRunId}
             rootLabel={displayDAGRun.name}
             stack={childRunStack}
-            onChange={setChildRunStack}
+            onChange={onChildRunStackChange}
           />
         )}
 
@@ -1178,30 +1194,27 @@ function DAGStatus({
         />
 
         {/* Parallel execution selection modal */}
-        {parallelExecutionModal.isOpen && parallelExecutionModal.node && (
+        {parallelNode && (
           <ParallelExecutionModal
-            isOpen={parallelExecutionModal.isOpen}
-            onClose={() => setParallelExecutionModal({ isOpen: false })}
-            stepName={parallelExecutionModal.node.step.name}
-            subDAGName={parallelExecutionModal.node.step.call || ''}
+            isOpen
+            onClose={() => setParallelStepName(undefined)}
+            stepName={parallelNode.step.name}
+            subDAGName={parallelNode.step.call || ''}
+            node={parallelNode}
             subRuns={[
-              ...(parallelExecutionModal.node.subRuns || []),
-              ...(parallelExecutionModal.node.subRunsRepeated || []),
+              ...(parallelNode.subRuns || []),
+              ...(parallelNode.subRunsRepeated || []),
             ]}
             rootDagName={displayDAGRun.rootDAGRunName}
             rootDagRunId={displayDAGRun.rootDAGRunId}
             parentDagRunId={displayDAGRun.dagRunId}
             onSelectSubRun={(subRunIndex, openInNewTab) => {
               if (openInNewTab) {
-                navigateToSubDagRun(
-                  parallelExecutionModal.node!,
-                  subRunIndex,
-                  true
-                );
+                navigateToSubDagRun(parallelNode, subRunIndex, true);
                 return;
               }
-              openSubRunAt(parallelExecutionModal.node!, subRunIndex);
-              setParallelExecutionModal({ isOpen: false });
+              openSubRunAt(parallelNode, subRunIndex);
+              setParallelStepName(undefined);
             }}
           />
         )}

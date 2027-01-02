@@ -45,8 +45,10 @@ import type { ReuseCheck } from '../useReuseCheck';
 import type { ReuseSourceState } from '../useReuseSource';
 import {
   useStepRunActions,
+  useStepSubRunsOpener,
   type StepRunActions,
   type StepRunActionsOptions,
+  type StepSubRunsOpener,
 } from '../useStepRunActions';
 
 type Node = components['schemas']['Node'];
@@ -86,6 +88,8 @@ const reuseCheck = vi.hoisted(() => ({ value: null as unknown }));
 const errors = vi.hoisted(() => ({ showError: vi.fn() }));
 const testRunNoted = vi.hoisted(() => vi.fn());
 
+const useStepSubRuns = vi.hoisted(() => vi.fn());
+vi.mock('@/features/dags/hooks/useStepSubRuns', () => ({ useStepSubRuns }));
 vi.mock('@/hooks/api', () => ({
   useClient: () => ({
     GET: api.get,
@@ -1218,6 +1222,54 @@ describe('useStepRunActions sub-runs and logs', () => {
       dagRunId: 'w-2',
     });
     expect(screen.queryByText('2 sub-runs')).not.toBeInTheDocument();
+  });
+
+  // A retry can add a child run while the picker is open. Another run on the
+  // page, also one of another DAG with the same ID, must not change what a pick
+  // opens, nor bring back the step as it was when the picker opened: the list
+  // would read on for a step that runs.
+  it('keeps an open picker on its step of the run that it was opened for', () => {
+    let subRuns!: StepSubRunsOpener;
+    function Picker({ holder }: { holder: Details }) {
+      subRuns = useStepSubRunsOpener(holder);
+      return <>{subRuns.picker}</>;
+    }
+    const fan = (status: NodeStatus, ...ids: string[]) =>
+      node('fan', { status, subRuns: ids.map((dagRunId) => ({ dagRunId })) });
+    const running = fan(NodeStatus.Running, 'w-1', 'w-2');
+    const ended = fan(NodeStatus.Success, 'w-1', 'w-2', 'w-3');
+    const view = render(
+      <Picker holder={{ ...details(), nodes: [running] }} />,
+      {
+        wrapper: ({ children }) => (
+          <MemoryRouter>
+            <LocationProbe />
+            {children}
+          </MemoryRouter>
+        ),
+      }
+    );
+    act(() => subRuns.open(running));
+    expect(screen.getByText('2 sub-runs')).toBeVisible();
+
+    view.rerender(<Picker holder={{ ...details(), nodes: [ended] }} />);
+    expect(screen.getByText('3 sub-runs')).toBeVisible();
+
+    view.rerender(
+      <Picker
+        holder={{
+          ...details(),
+          name: 'other',
+          rootDAGRunName: 'other',
+          nodes: [fan(NodeStatus.Running, 'x-1', 'x-2')],
+        }}
+      />
+    );
+    expect(useStepSubRuns).toHaveBeenLastCalledWith(ended, expect.anything());
+    fireEvent.click(screen.getByRole('button', { name: /^03/ }));
+    expect(location.pathname + location.search).toBe(
+      '/dags/example?remoteNode=local&run=run-1&subRun=w-3'
+    );
   });
 
   it('opens a step log in the dock', () => {

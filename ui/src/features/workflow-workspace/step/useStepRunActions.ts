@@ -167,6 +167,7 @@ export function renderParallelPicker(
     onClose: close,
     stepName: node.step.name,
     subDAGName: subDagNameOf(node),
+    node,
     subRuns: allSubRunsOf(node),
     rootDagName: holder.rootDAGRunName || holder.name,
     rootDagRunId: holder.rootDAGRunId || holder.dagRunId,
@@ -180,34 +181,54 @@ export function renderParallelPicker(
 
 type PickerTarget = { node: ApiNode; holder: ApiDAGRunDetails };
 
+/** Names a run by its DAG and its root too: runs of two DAGs can share an ID. */
+function runKeyOf(run: ApiDAGRunDetails): string {
+  return JSON.stringify([
+    run.name,
+    run.dagRunId,
+    run.rootDAGRunName || run.name,
+    run.rootDAGRunId || run.dagRunId,
+  ]);
+}
+
 export interface StepSubRunsOpener {
   /**
-   * Opens the child runs of a step of `holder`: one opens at once, several
-   * open a picker. A new tab applies to one child.
+   * Opens the child runs of a step: one opens at once, several open a picker.
+   * A new tab applies to one child.
    */
-  open(
-    node: ApiNode,
-    holder: ApiDAGRunDetails,
-    opts?: { newTab?: boolean }
-  ): void;
+  open(node: ApiNode, opts?: { newTab?: boolean }): void;
   /** The picker of the child runs; render it where the hook is called. */
   picker: ReactNode;
 }
 
-/** Opens the child runs of a step, with useSubRunOpener and the picker. */
-export function useStepSubRunsOpener(): StepSubRunsOpener {
+/**
+ * Opens the child runs of a step of `holder`, with useSubRunOpener and the
+ * picker. An open picker follows its step as `holder` changes, and stays on
+ * the run that it was opened for.
+ */
+export function useStepSubRunsOpener(
+  holder: ApiDAGRunDetails | null
+): StepSubRunsOpener {
   const openEntry = useSubRunOpener();
   const [target, setTarget] = useState<PickerTarget | null>(null);
   const open = useCallback(
-    (node: ApiNode, holder: ApiDAGRunDetails, opts?: { newTab?: boolean }) => {
+    (node: ApiNode, opts?: { newTab?: boolean }) => {
+      if (!holder) return;
       const count = allSubRunsOf(node).length;
       if (count > 1) setTarget({ node, holder });
       else if (count === 1) {
         openEntry({ node, index: 0, holder, newTab: opts?.newTab });
       }
     },
-    [openEntry]
+    [holder, openEntry]
   );
+  const node =
+    target && holder && runKeyOf(holder) === runKeyOf(target.holder)
+      ? nodesByStep(holder).get(target.node.step.name)
+      : undefined;
+  // Kept in the target, so that the step stays as it last was once another run
+  // is on the page.
+  if (target && node && node !== target.node) setTarget({ ...target, node });
   return {
     open,
     picker: renderParallelPicker(target, () => setTarget(null), openEntry),
@@ -245,7 +266,6 @@ export function useStepRunActions(
   const client = useClient();
   const remoteNode = useRemoteNode();
   const { showError } = useErrorModal();
-  const subRuns = useStepSubRunsOpener();
 
   const [statusStep, setStatusStep] = useState<string | null>(null);
   const [retryStepName, setRetryStepName] = useState<string | null>(null);
@@ -255,6 +275,7 @@ export function useStepRunActions(
 
   const subRun = opts.holder && isSubDAGRun(opts.holder) ? opts.holder : null;
   const details = subRun ?? run.details;
+  const subRuns = useStepSubRunsOpener(details);
   const nodeByStep = useMemo(
     () => (subRun ? nodesByStep(subRun) : run.nodeByStep),
     [run.nodeByStep, subRun]
@@ -420,9 +441,9 @@ export function useStepRunActions(
   const openSubRun = useCallback(
     (step: string, e?: { newTab?: boolean }) => {
       const node = nodeByStep.get(step);
-      if (node && details) openStepSubRuns(node, details, e);
+      if (node) openStepSubRuns(node, e);
     },
-    [details, nodeByStep, openStepSubRuns]
+    [nodeByStep, openStepSubRuns]
   );
 
   const openLogs = useCallback((t: StepRunTarget) => dock.openStep(t), [dock]);

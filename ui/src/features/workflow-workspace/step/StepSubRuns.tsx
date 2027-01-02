@@ -62,7 +62,7 @@ export function StepSubRuns({
   const { subRuns } = useSubRuns(several ? run.ref : null, parentSubDAGRunId);
   const [expanded, setExpanded] = useState(false);
   const [filter, setFilter] = useState<StatusFilter>('all');
-  const opener = useStepSubRunsOpener();
+  const opener = useStepSubRunsOpener(holder);
   const subDagName = subDagNameOf(node);
 
   // The statuses come from the sub-run list; only the children of this step count.
@@ -180,7 +180,7 @@ export function StepSubRuns({
         <button
           type="button"
           className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-xs font-medium hover:bg-muted"
-          onClick={() => opener.open(node, holder)}
+          onClick={() => opener.open(node)}
         >
           <Layers className="h-3 w-3" aria-hidden="true" />
           {ts('Choose sub-run')}

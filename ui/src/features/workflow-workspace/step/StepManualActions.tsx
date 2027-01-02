@@ -243,7 +243,7 @@ export function SubRunWaitingNotice({
   named?: boolean;
 }) {
   const { ts } = useI18n();
-  const subRuns = useStepSubRunsOpener();
+  const subRuns = useStepSubRunsOpener(holder);
   return (
     <div
       className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/5 p-3"
@@ -260,7 +260,7 @@ export function SubRunWaitingNotice({
         type="button"
         size="sm"
         variant="outline"
-        onClick={() => subRuns.open(node, holder)}
+        onClick={() => subRuns.open(node)}
       >
         {ts('Open sub-run')}
         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -291,7 +291,7 @@ export function WaitingSubRuns({
 }) {
   const { ts } = useI18n();
   const remoteNode = useRemoteNode();
-  const subRuns = useStepSubRunsOpener();
+  const subRuns = useStepSubRunsOpener(holder);
   const rootName = holder.rootDAGRunName || holder.name;
   const rootId = holder.rootDAGRunId || holder.dagRunId;
   const { data } = useQuery(
@@ -340,7 +340,7 @@ export function WaitingSubRuns({
           size="sm"
           variant="ghost"
           className="h-6 px-1.5 text-xs"
-          onClick={() => subRuns.open(node, holder)}
+          onClick={() => subRuns.open(node)}
         >
           {ts('{count} more sub-runs are waiting', { count: hidden })}
         </Button>

@@ -369,7 +369,7 @@ function ConnectionCauseFacts({
   onOpenNodes?(): void;
 }) {
   const { ts } = useI18n();
-  const opener = useStepSubRunsOpener();
+  const opener = useStepSubRunsOpener(holder);
   const count = allSubRunsOf(node).length;
   const several = count > 1;
   return (
@@ -398,7 +398,7 @@ function ConnectionCauseFacts({
             variant="ghost"
             size="xs"
             className="mt-1"
-            onClick={() => opener.open(node, holder)}
+            onClick={() => opener.open(node)}
           >
             {several ? (
               <Layers aria-hidden="true" />

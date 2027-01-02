@@ -32,7 +32,7 @@ export function StepSubRunStrip({
   onOpenNodes?(): void;
 }) {
   const { ts } = useI18n();
-  const subRuns = useStepSubRunsOpener();
+  const subRuns = useStepSubRunsOpener(holder);
   const count = allSubRunsOf(node).length;
   if (node.nodeRuns && onOpenNodes) {
     return (
@@ -76,7 +76,7 @@ export function StepSubRunStrip({
         variant="ghost"
         size="xs"
         onClick={(event) =>
-          subRuns.open(node, holder, {
+          subRuns.open(node, {
             newTab: event.metaKey || event.ctrlKey,
           })
         }

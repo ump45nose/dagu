@@ -148,7 +148,7 @@ export function SubRunView({
       run.nodes.find((node) => node.status === NodeStatus.OnHold)?.step.name ??
       null
   );
-  const subRuns = useStepSubRunsOpener();
+  const subRuns = useStepSubRunsOpener(run);
   // The canvas draws the lifecycle handlers too: a click on one opens it.
   const nodeByStep = useMemo(() => nodesByStep(run), [run]);
   const nodeOf = (step: string) => nodeByStep.get(step);
@@ -156,7 +156,7 @@ export function SubRunView({
   const openStep = (step: string) => {
     const node = nodeOf(step);
     if (node?.nodeRuns) openNodes();
-    else if (node && allSubRunsOf(node).length > 0) subRuns.open(node, run);
+    else if (node && allSubRunsOf(node).length > 0) subRuns.open(node);
     else setPicked(step);
   };
 

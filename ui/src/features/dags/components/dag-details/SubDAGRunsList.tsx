@@ -2,12 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { components, StatusLabel } from '@/api/v1/schema';
-import { useRemoteNode } from '@/contexts/RemoteNodeContext';
-import { useQuery } from '@/hooks/api';
-import { whenEnabled } from '@/hooks/queryUtils';
 import RelativeTime from '@/components/ui/relative-time';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useStepSubRuns } from '../../hooks/useStepSubRuns';
 import { StatusDot } from '../common/StatusDot';
 import { statusLabelText } from '@/lib/status-utils';
 import { I18nText } from '@/i18n/I18nText';
@@ -33,6 +31,8 @@ type Props = {
   /** Root DAG run ID - used for API calls */
   rootDagRunId: string;
   subDagName: string;
+  /** The step as the run has it now, so that the list follows a retry of it */
+  node: components['schemas']['Node'];
   allSubRuns: SubDAGRun[];
   isExpanded: boolean;
   onToggleExpand: () => void;
@@ -46,49 +46,23 @@ export function SubDAGRunsList({
   rootDagName,
   rootDagRunId,
   subDagName,
+  node,
   allSubRuns,
   isExpanded,
   onToggleExpand,
   onNavigate,
 }: Props) {
   const { ts } = useI18n();
-  const remoteNode = useRemoteNode();
-  const dagRunIdsKey = allSubRuns.map((sr) => sr.dagRunId).join('|');
   const [statusFilter, setStatusFilter] = useState<StatusFilterValue>('all');
 
   // Fetch sub DAG run details with timing information
   // Only fetch if we have multiple sub runs AND expanded
-  // Always use root DAG's name and ID for the API call since all sub-runs are stored under the root
-  // For multi-level nested DAGs, pass the current DAG's run ID as parentSubDAGRunId
-  const shouldFetch = allSubRuns.length > 1 && isExpanded;
-  const isNestedSubDAG = dagRunId !== rootDagRunId;
-  const { data: subRunsData, mutate: refetchSubRuns } = useQuery(
-    '/dag-runs/{name}/{dagRunId}/sub-dag-runs',
-    whenEnabled(shouldFetch, {
-      params: {
-        path: {
-          name: rootDagName,
-          dagRunId: rootDagRunId,
-        },
-        query: {
-          remoteNode,
-          // For multi-level nested DAGs, pass the parent sub DAG run ID
-          parentSubDAGRunId: isNestedSubDAG ? dagRunId : undefined,
-        },
-      },
-    }),
-    {
-      refreshInterval: shouldFetch ? 3000 : 0,
-    }
-  );
-
-  // When the list of sub run ids changes (new executions), immediately refresh timing info
-  useEffect(() => {
-    if (!shouldFetch) {
-      return;
-    }
-    refetchSubRuns();
-  }, [shouldFetch, dagRunIdsKey, refetchSubRuns]);
+  const subRunsData = useStepSubRuns(node, {
+    rootDagName,
+    rootDagRunId,
+    dagRunId,
+    enabled: allSubRuns.length > 1 && isExpanded,
+  });
 
   // Create a map of dagRunIds that belong to THIS node
   const nodeSubRunIds = new Set(allSubRuns.map((sr) => sr.dagRunId));

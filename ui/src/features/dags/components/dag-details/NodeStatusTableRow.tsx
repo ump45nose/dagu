@@ -775,6 +775,7 @@ function NodeStatusTableRow({
                   rootDagName={dagRun.rootDAGRunName}
                   rootDagRunId={dagRun.rootDAGRunId || ''}
                   subDagName={subDagName || ''}
+                  node={node}
                   allSubRuns={allSubRuns}
                   isExpanded={isExpanded}
                   onToggleExpand={() => setIsExpanded(!isExpanded)}
@@ -1083,6 +1084,7 @@ function NodeStatusTableRow({
                 rootDagName={dagRun.rootDAGRunName}
                 rootDagRunId={dagRun.rootDAGRunId || ''}
                 subDagName={subDagName || ''}
+                node={node}
                 allSubRuns={allSubRuns}
                 isExpanded={isExpanded}
                 onToggleExpand={() => setIsExpanded(!isExpanded)}

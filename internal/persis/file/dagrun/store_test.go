@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -249,6 +251,153 @@ func TestStoreFindsRunsUnderRawDeviceName(t *testing.T) {
 	assertFound()
 	require.NoError(t, os.MkdirAll(th.Backend.RunHistoryDir(dag.Name), 0o750))
 	assertFound()
+}
+
+// The reads by run ID find the directory of a run once. Another process can
+// remove the run or create it at any time, as the second store does here.
+func TestStoreRemembersRunDir(t *testing.T) {
+	t.Parallel()
+
+	const runID = "run-1"
+	dag := &ir.DAG{Name: "test_DAG"}
+	ref := ir.NewDAGRunRef(dag.Name, runID)
+	day1 := time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)
+	day2 := day1.AddDate(0, 0, 1)
+
+	create := func(t *testing.T, store *Store, dag *ir.DAG, root ir.DAGRunRef, id string, ts time.Time) string {
+		t.Helper()
+		attempt, err := store.CreateAttempt(t.Context(), persis.DAGRunCreateAttemptRequest{
+			DAG: dag, Timestamp: ts, DAGRunID: id, RootDAGRun: root,
+		})
+		require.NoError(t, err)
+		require.NoError(t, attempt.Open(t.Context()))
+		status := ir.InitialStatus(dag)
+		status.DAGRunID, status.Status = id, ir.Succeeded
+		require.NoError(t, attempt.Write(t.Context(), status))
+		require.NoError(t, attempt.Close(t.Context()))
+		return attempt.(*Attempt).file
+	}
+	// createRun creates the run and a child run of it, and returns their
+	// status files.
+	createRun := func(t *testing.T, store *Store, ts time.Time) (file, subFile string) {
+		t.Helper()
+		file = create(t, store, dag, ir.DAGRunRef{}, runID, ts)
+		return file, create(t, store, &ir.DAG{Name: "child"}, ref, "child-1", ts)
+	}
+	assertReads := func(t *testing.T, store *Store, file, subFile string) {
+		t.Helper()
+		attempt, err := store.FindAttempt(t.Context(), ref)
+		require.NoError(t, err)
+		assert.Equal(t, file, attempt.(*Attempt).file)
+		attempts, err := store.ListAttempts(t.Context(), ref)
+		require.NoError(t, err)
+		require.Len(t, attempts, 1)
+		assert.Equal(t, file, attempts[0].(*Attempt).file)
+		sub, err := store.FindSubAttempt(t.Context(), ref, "child-1")
+		require.NoError(t, err)
+		assert.Equal(t, subFile, sub.(*Attempt).file)
+	}
+	assertNotFound := func(t *testing.T, store *Store) {
+		t.Helper()
+		_, err := store.FindAttempt(t.Context(), ref)
+		require.ErrorIs(t, err, dagrun.ErrDAGRunIDNotFound)
+		_, err = store.ListAttempts(t.Context(), ref)
+		require.ErrorIs(t, err, dagrun.ErrDAGRunIDNotFound)
+		_, err = store.FindSubAttempt(t.Context(), ref, "child-1")
+		require.ErrorIs(t, err, dagrun.ErrDAGRunIDNotFound)
+	}
+
+	// A search finds the newest directory of an ID, so a newer one, which a
+	// store never creates, tells a remembered directory from a new search. A
+	// change of the run does search.
+	t.Run("SearchesOnce", func(t *testing.T) {
+		store := NewStore(t.TempDir())
+		file, subFile := createRun(t, store, day1)
+		assertReads(t, store, file, subFile)
+
+		root := store.dataRoot(dag.Name)
+		_, err := root.CreateDAGRun(persis.NewUTC(day2), runID)
+		require.NoError(t, err)
+		assertReads(t, store, file, subFile)
+
+		_, _, err = store.CompareAndSwapLatestAttemptStatus(t.Context(), persis.DAGRunCompareAndSwapStatusRequest{
+			DAGRun: ref, RootDAGRun: ref, ExpectedStatus: ir.Succeeded,
+			Mutate: func(*ir.DAGRunStatus) error { return nil },
+		})
+		require.ErrorIs(t, err, dagrun.ErrNoStatusData, "the newer directory has no attempt")
+	})
+
+	t.Run("RemovedAndCreatedAgain", func(t *testing.T) {
+		dir := t.TempDir()
+		store, other := NewStore(dir), NewStore(dir)
+		file, subFile := createRun(t, other, day1)
+		assertReads(t, store, file, subFile)
+
+		require.NoError(t, other.RemoveDAGRun(t.Context(), persis.DAGRunRemoveRequest{DAGRun: ref}))
+		assertNotFound(t, store)
+
+		file, subFile = createRun(t, other, day2)
+		assertReads(t, store, file, subFile)
+
+		// The run is never missing when the store reads it next.
+		require.NoError(t, other.RemoveDAGRun(t.Context(), persis.DAGRunRemoveRequest{DAGRun: ref}))
+		file, subFile = createRun(t, other, day1)
+		assertReads(t, store, file, subFile)
+	})
+
+	t.Run("CreatedAfterMiss", func(t *testing.T) {
+		dir := t.TempDir()
+		store, other := NewStore(dir), NewStore(dir)
+		assertNotFound(t, store)
+
+		file, subFile := createRun(t, other, day1)
+		assertReads(t, store, file, subFile)
+	})
+
+	t.Run("SameIDInTwoDAGs", func(t *testing.T) {
+		store := NewStore(t.TempDir())
+		want := make(map[string]string)
+		for _, name := range []string{"a", "b"} {
+			want[name] = create(t, store, &ir.DAG{Name: name}, ir.DAGRunRef{}, runID, day1)
+		}
+		for range 2 {
+			for name, file := range want {
+				attempt, err := store.FindAttempt(t.Context(), ir.NewDAGRunRef(name, runID))
+				require.NoError(t, err)
+				assert.Equal(t, file, attempt.(*Attempt).file)
+			}
+		}
+	})
+
+	t.Run("ConcurrentReads", func(t *testing.T) {
+		dir := t.TempDir()
+		store, other := NewStore(dir), NewStore(dir)
+		create(t, other, dag, ir.DAGRunRef{}, runID, day1)
+		keptRef := ir.NewDAGRunRef(dag.Name, "kept")
+		kept := create(t, other, dag, ir.DAGRunRef{}, keptRef.ID, day1)
+
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				for range 20 {
+					attempt, err := store.FindAttempt(t.Context(), keptRef)
+					if assert.NoError(t, err) {
+						assert.Equal(t, kept, attempt.(*Attempt).file)
+					}
+					// A read during the removal can find a run without its files.
+					_, err = store.FindAttempt(t.Context(), ref)
+					assert.True(t, err == nil || errors.Is(err, dagrun.ErrDAGRunIDNotFound) || errors.Is(err, dagrun.ErrNoStatusData), "%v", err)
+				}
+			})
+		}
+		require.NoError(t, other.RemoveDAGRun(t.Context(), persis.DAGRunRemoveRequest{DAGRun: ref}))
+		file := create(t, other, dag, ir.DAGRunRef{}, runID, day2)
+		wg.Wait()
+
+		attempt, err := store.FindAttempt(t.Context(), ref)
+		require.NoError(t, err)
+		assert.Equal(t, file, attempt.(*Attempt).file)
+	})
 }
 
 // The run history of a DAG sits beside its dag-runs directory, which the
