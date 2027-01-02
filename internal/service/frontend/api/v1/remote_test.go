@@ -1368,7 +1368,7 @@ func TestRemoteStepLogForm(t *testing.T) {
 			remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, http.MethodGet, r.Method)
 				assert.Equal(t, "/api/v1/dag-runs/example/run"+suffix, r.URL.Path)
-				assert.Empty(t, r.URL.RawQuery)
+				assert.Equal(t, "includeSubDAGRuns=true", r.URL.RawQuery)
 				body, err := io.ReadAll(r.Body)
 				assert.NoError(t, err)
 				assert.Empty(t, body)
@@ -1389,7 +1389,7 @@ func TestRemoteStepLogForm(t *testing.T) {
 			WithNamespacesForTest(t)(a)
 			router := chi.NewRouter()
 			require.NoError(t, a.ConfigureRoutes(t.Context(), router, time.Second))
-			request := httptest.NewRequest(http.MethodPost, "/dagu/api/v1/dag-runs/example/run"+suffix+"?remoteNode=edge", strings.NewReader("token=caller-token"))
+			request := httptest.NewRequest(http.MethodPost, "/dagu/api/v1/dag-runs/example/run"+suffix+"?remoteNode=edge&includeSubDAGRuns=true", strings.NewReader("token=caller-token"))
 			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, request)
