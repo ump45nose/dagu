@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/dagucloud/dagu/v3/conformance/harness"
+	"github.com/dagucloud/dagu/v3/internal/ir"
+	"github.com/dagucloud/dagu/v3/internal/namespace"
+	filedagrun "github.com/dagucloud/dagu/v3/internal/persis/file/dagrun"
 	"github.com/stretchr/testify/require"
 )
 
@@ -29,12 +32,14 @@ func TestParallelEnqueue(t *testing.T) {
 	)
 }
 
-// Stop must report an aborted run after the first fan-out item starts.
+// A stop while the second of three child runs runs aborts the run. The first
+// keeps its success, and the third never started.
 func TestParallelAbort(t *testing.T) {
 	t.Parallel()
 
 	dagu := harness.NewRunner(t)
-	env := []string{"DAGU_HOME=" + filepath.Join(t.TempDir(), "dagu")}
+	home := filepath.Join(t.TempDir(), "dagu")
+	env := []string{"DAGU_HOME=" + home}
 	const runID = "spec018-abort"
 
 	proc := dagu.StartWithEnv(env, "start", "--run-id="+runID, "parallel_timeout_abort.yaml")
@@ -42,7 +47,7 @@ func TestParallelAbort(t *testing.T) {
 	deadline := time.Now().Add(harness.WaitTimeout(t))
 	for {
 		// Redirection creates the file before printf writes the marker.
-		content, err := os.ReadFile(dagu.ProjectPath("started-one.txt"))
+		content, err := os.ReadFile(dagu.ProjectPath("started-two.txt"))
 		if err == nil && string(content) == "started\n" {
 			break
 		}
@@ -50,11 +55,11 @@ func TestParallelAbort(t *testing.T) {
 			t.Fatalf("reading start marker: %v", err)
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("item one never started: %s", proc.FailureOutput())
+			t.Fatalf("item two never started: %s", proc.FailureOutput())
 		}
 		select {
 		case <-proc.Done():
-			t.Fatalf("dagu start exited before item one started: %s", proc.FailureOutput())
+			t.Fatalf("dagu start exited before item two started: %s", proc.FailureOutput())
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
@@ -70,6 +75,25 @@ func TestParallelAbort(t *testing.T) {
 	status := dagu.RunWithEnv(env, "status", "--run-id="+runID, "parallel_timeout_abort.yaml")
 	status.ExpectExitCode(0)
 	require.Contains(t, status.Stdout(), "Aborted")
+	require.Equal(t, []ir.NodeStatus{ir.NodeSucceeded, ir.NodeAborted, ir.NodeNotStarted}, childRunStatuses(t, home))
+}
+
+// childRunStatuses returns the status that the only run under home recorded for
+// each child run of its first step.
+func childRunStatuses(t *testing.T, home string) []ir.NodeStatus {
+	t.Helper()
+
+	files, err := filepath.Glob(filepath.Join(home, "data", "namespaces", namespace.DefaultName, "runs", "*", "dag-runs", "*", "*", "*", "*", "*", "status.jsonl"))
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	status, err := filedagrun.ParseStatusFile(files[0])
+	require.NoError(t, err)
+	require.NotEmpty(t, status.Nodes)
+	var statuses []ir.NodeStatus
+	for _, detail := range status.Nodes[0].StatusDetails {
+		statuses = append(statuses, detail.Status)
+	}
+	return statuses
 }
 
 // A tolerated child failure propagates partially_succeeded to the parent.

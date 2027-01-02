@@ -602,6 +602,19 @@ stop ends the wait. A child run that has not stopped by then keeps the step from
 The step is then `failed` after a timeout, and `aborted` after a stop. It never counts as succeeded, not even
 partially. It can end without a result. If there is one, it shows that not every item succeeded.
 
+The run records a status for each child run of a `parallel` step with `dag.run`. Notifications list the child runs that
+succeeded, partially succeeded, failed, or were aborted, and no others. When the step ends early, these are the
+statuses:
+
+| Child run | After a stop | After a timeout |
+| --- | --- | --- |
+| Had ended | Its own | Its own |
+| Was running | `aborted` | The one it ended with, or `failed` when it did not end in time |
+| Waited for a [retry](#retries) of one of its steps | `aborted` | `failed` |
+| Waited for a person | `aborted` | `waiting` |
+| Could not start because of an error | `failed` | `failed` |
+| Had not started in this attempt of the step | `not_started` | `not_started` |
+
 ## Retries
 
 These rules hold for `retry_policy` of the step and for a retry of the whole run.

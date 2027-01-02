@@ -110,5 +110,8 @@ func (e *parallelExecutor) runScheduled(ctx context.Context, attempt scheduledAt
 	if res.result == nil && attempt.startsChildRetry() && attempt.childRetry.Reruns() {
 		res.notStarted = attempt.childRetry.Confirm(ctx) == nil
 	}
+	if res.result == nil {
+		e.noteNoResult(ctx, res)
+	}
 	return res
 }

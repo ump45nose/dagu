@@ -5,13 +5,14 @@ steps:
     with:
       dag: child-slow-item
       params:
-        - value: ${ITEM}
+        - value: ${ITEM.value}
+        - seconds: ${ITEM.seconds}
     parallel:
       max_concurrent: 1
       items:
-        - one
-        - two
-        - three
+        - { value: one, seconds: 0 }
+        - { value: two, seconds: 10 }
+        - { value: three, seconds: 10 }
     output: TIMEOUT_RESULTS
 
 ---
@@ -20,6 +21,8 @@ name: child-slow-item
 params:
   - name: value
     description: Resolved item value.
+  - name: seconds
+    description: How long the child run takes.
 working_dir: .
 steps:
   - name: mark_started
@@ -27,4 +30,4 @@ steps:
       printf 'started\n' > "started-${params.value}.txt"
   - name: sleep
     depends: mark_started
-    run: sleep 10
+    run: sleep ${params.seconds}

@@ -49,6 +49,7 @@ type parallelExecutor struct {
 	noResult map[string]struct{}                 // DAG run IDs whose latest attempt returned no result
 	errors   map[string]error                    // Latest execution error by DAG run ID
 	children map[string]*executor.SubDAGExecutor // Active child executors keyed by attempt
+	states   map[string]childState               // How far each child run got, by DAG run ID
 
 	childRetries chan childRetryRequest
 	runDone      chan struct{}
@@ -77,6 +78,15 @@ type attemptResult struct {
 	err     error
 	// notStarted reports a child retry that left the child as it was.
 	notStarted bool
+}
+
+// childState is how far a child run got. The loop of Run can end before it
+// reads a result, so each attempt records its own start and end. The zero
+// value is a child run that has not started.
+type childState struct {
+	result   *ir.RunStatus // Latest result that an attempt returned
+	noResult bool          // The latest attempt returned no result
+	running  bool          // An attempt runs, or ran when a stop ended it
 }
 
 func newParallelExecutor(
@@ -115,6 +125,7 @@ func (e *parallelExecutor) Run(ctx context.Context) error {
 	defer e.recordNodeRuns(ctx)()
 	defer close(e.runDone)
 	e.errors = make(map[string]error)
+	e.states = make(map[string]childState)
 	if len(e.runParamsList) == 0 {
 		return fmt.Errorf("no sub DAG runs to execute")
 	}
@@ -477,9 +488,11 @@ func (e *parallelExecutor) GetStatusDetails() []ir.NodeStatusDetail {
 		return e.nodeStatusDetails()
 	}
 
+	// A stop can still come while the details are read.
+	stopped := e.cancelled()
 	nameCounts := make(map[string]int, len(e.runParamsList))
 	for _, params := range e.runParamsList {
-		name := parallelRunName(params, e.results[params.RunID])
+		name := parallelRunName(params, e.states[params.RunID].result)
 		if name != "" {
 			nameCounts[name]++
 		}
@@ -487,19 +500,71 @@ func (e *parallelExecutor) GetStatusDetails() []ir.NodeStatusDetail {
 
 	details := make([]ir.NodeStatusDetail, 0, len(e.runParamsList))
 	for _, params := range e.runParamsList {
-		result := e.results[params.RunID]
-		status := ir.NodeFailed
-		if e.cancelled() {
-			status = ir.NodeAborted
-		} else if result != nil {
-			status = parallelNodeStatus(result.Status)
-		}
+		state := e.states[params.RunID]
 		details = append(details, ir.NodeStatusDetail{
-			Label:  parallelRunLabel(params, result, nameCounts[parallelRunName(params, result)] > 1),
-			Status: status,
+			Label:  parallelRunLabel(params, state.result, nameCounts[parallelRunName(params, state.result)] > 1),
+			Status: state.status(stopped),
 		})
 	}
 	return details
+}
+
+// status returns the status of the child run once the step has ended, by a
+// stop or otherwise.
+func (s childState) status(stopped bool) ir.NodeStatus {
+	// The end of the step cuts off a child run that runs or waits for a retry.
+	// Without a stop, that is a failure, as of a step that timed out.
+	cutOff := ir.NodeFailed
+	if stopped {
+		cutOff = ir.NodeAborted
+	}
+	switch {
+	case s.running:
+		return cutOff
+	case s.noResult:
+		return ir.NodeFailed
+	case s.result == nil:
+		return ir.NodeNotStarted
+	case !s.result.Status.IsTerminal() && len(s.result.PendingStepRetries) > 0:
+		return cutOff
+	case s.result.Status == ir.Waiting && stopped:
+		// A stop also ends the wait for a person.
+		return ir.NodeAborted
+	default:
+		return parallelNodeStatus(s.result.Status)
+	}
+}
+
+// noteChildStart records that an attempt launches its child run, which it does
+// not do once ctx has ended.
+func (e *parallelExecutor) noteChildStart(ctx context.Context, runID string) {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
+	state := e.states[runID]
+	state.running = true
+	e.states[runID] = state
+}
+
+// noteNoResult records the end of an attempt that returned no result.
+func (e *parallelExecutor) noteNoResult(ctx context.Context, res attemptResult) {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	runID := res.attempt.runParams.RunID
+	state := e.states[runID]
+	switch {
+	case res.notStarted:
+		state.running = false
+	case e.cancelled(), !state.running && ctx.Err() != nil:
+		// The end of the step is why there is no result: it ended the child
+		// run, or came before the start.
+		return
+	default:
+		state.noResult, state.running = true, false
+	}
+	e.states[runID] = state
 }
 
 func parallelNodeStatus(status ir.Status) ir.NodeStatus {
@@ -658,7 +723,7 @@ func (e *parallelExecutor) DetermineNodeStatus() (ir.NodeStatus, error) {
 	return ir.NodeSucceeded, nil
 }
 
-func (e *parallelExecutor) runAttempt(ctx context.Context, attempt *scheduledAttempt) (*ir.RunStatus, error) {
+func (e *parallelExecutor) runAttempt(ctx context.Context, attempt *scheduledAttempt) (result *ir.RunStatus, err error) {
 	if e.cancelled() {
 		return nil, errParallelCancelled
 	}
@@ -688,6 +753,10 @@ func (e *parallelExecutor) runAttempt(ctx context.Context, attempt *scheduledAtt
 	defer func() {
 		e.lock.Lock()
 		delete(e.children, key)
+		if result != nil {
+			// The child run has ended. A stop does not wait for the cleanup.
+			e.states[attempt.runParams.RunID] = childState{result: result}
+		}
 		e.lock.Unlock()
 		if cleanErr := child.Cleanup(cleanupCtx); cleanErr != nil {
 			logger.Error(cleanupCtx, "Failed to cleanup sub DAG executor", tag.Error(cleanErr))
@@ -701,6 +770,7 @@ func (e *parallelExecutor) runAttempt(ctx context.Context, attempt *scheduledAtt
 	if attempt.reuse {
 		return child.Reuse(ctx, attempt.runParams, e.workDir)
 	}
+	e.noteChildStart(ctx, attempt.runParams.RunID)
 	if attempt.childRetry != nil {
 		ctx = runtime.WithRerun(ctx, attempt.childRetry.Command)
 	}

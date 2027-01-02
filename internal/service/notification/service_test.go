@@ -1249,6 +1249,7 @@ func TestNotificationTemplateIncludesStepStatusLists(t *testing.T) {
 					StatusDetails: []ir.NodeStatusDetail{
 						{Label: "customer-a", Status: ir.NodeFailed},
 						{Label: "customer-b", Status: ir.NodeSucceeded},
+						{Label: "customer-c", Status: ir.NodeNotStarted},
 					},
 				},
 				{

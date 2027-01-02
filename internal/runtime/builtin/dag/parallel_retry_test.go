@@ -100,13 +100,13 @@ func TestParallelRetryDuringAutomaticRetry(t *testing.T) {
 }
 
 // A stop that only the store recorded wins over a retry that did not start yet.
+// The target then keeps its failure.
 func TestParallelRetryStopped(t *testing.T) {
-	requireStopped := func(t *testing.T, f *runningFanout) {
+	requireStopped := func(t *testing.T, f *runningFanout, sibling ir.NodeStatus) {
 		t.Helper()
 		synctest.Wait()
 		f.requireStarted(t, f.target, f.sibling)
-		require.NotEmpty(t, f.done)
-		require.Equal(t, ir.Aborted, f.status())
+		f.requireStopped(t, ir.NodeFailed, sibling)
 	}
 
 	t.Run("BeforeRequest", func(t *testing.T) {
@@ -115,7 +115,7 @@ func TestParallelRetryStopped(t *testing.T) {
 			f.failTarget(t)
 			f.stopRecorded = true
 			f.requireRefused(t, dagrun.RefusedStopping, originalAttempt)
-			requireStopped(t, f)
+			requireStopped(t, f, ir.NodeAborted)
 		})
 	})
 
@@ -126,8 +126,25 @@ func TestParallelRetryStopped(t *testing.T) {
 			f.requireAccepted(t)
 			f.stopRecorded = true
 			f.children.results <- ir.RunStatus{Status: ir.Succeeded}
-			requireStopped(t, f)
+			requireStopped(t, f, ir.NodeSucceeded)
 		})
+	})
+}
+
+// A stop ends a retry that runs, so the earlier failure is not the status of
+// the target anymore.
+func TestParallelRetryStoppedWhileRunning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := startFanout(t)
+		f.failTarget(t)
+		f.requireAccepted(t)
+		f.children.results <- ir.RunStatus{Status: ir.Succeeded}
+		synctest.Wait()
+		f.requireStarted(t, f.target, f.sibling, f.target)
+
+		f.stop(f.ctx)
+		synctest.Wait()
+		f.requireStopped(t, ir.NodeAborted, ir.NodeSucceeded)
 	})
 }
 
@@ -196,6 +213,24 @@ func TestParallelRetryNotStarted(t *testing.T) {
 		f.children.results <- ir.RunStatus{Status: ir.Succeeded}
 		require.NoError(t, <-f.done)
 		require.Equal(t, ir.Succeeded, f.status())
+	})
+}
+
+// A retry that failed before the child got a new attempt leaves the earlier
+// failure as the status of the child, also after a stop.
+func TestParallelRetryNotStartedThenStopped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := startFanout(t)
+		f.failTarget(t)
+		f.backOff()
+		f.children.refuse.Store(true)
+		f.requireAccepted(t)
+		synctest.Wait()
+		f.requireStarted(t, f.target, f.sibling)
+
+		f.stop(f.ctx)
+		synctest.Wait()
+		f.requireStopped(t, ir.NodeFailed, ir.NodeAborted)
 	})
 }
 
@@ -334,8 +369,7 @@ func startFanout(t *testing.T, others ...ir.Step) *runningFanout {
 		DAGRunID: "root-run",
 		CheckAttemptStop: func(ctx context.Context) (bool, error) {
 			if f.stopRecorded {
-				f.runner.RequestStop(f.plan)
-				f.runner.Signal(ctx, f.plan, syscall.SIGTERM, nil, false)
+				f.stop(ctx)
 			}
 			return f.stopRecorded, nil
 		},
@@ -430,6 +464,22 @@ func (f *runningFanout) requireRefused(t *testing.T, want, attemptID string) {
 	refusal, err := f.retry(t, attemptID)
 	require.NoError(t, err)
 	require.Equal(t, want, refusal)
+}
+
+func (f *runningFanout) stop(ctx context.Context) {
+	f.runner.RequestStop(f.plan)
+	f.runner.Signal(ctx, f.plan, syscall.SIGTERM, nil, false)
+}
+
+// requireStopped expects that a stop ended the run, and that it left the
+// children with the given statuses.
+func (f *runningFanout) requireStopped(t *testing.T, target, sibling ir.NodeStatus) {
+	t.Helper()
+	require.NotEmpty(t, f.done)
+	require.Equal(t, ir.Aborted, f.status())
+	details := f.plan.GetNodeByName(fanoutStep).State().StatusDetails
+	require.Len(t, details, 2)
+	require.Equal(t, []ir.NodeStatus{target, sibling}, []ir.NodeStatus{details[0].Status, details[1].Status})
 }
 
 func (f *runningFanout) status() ir.Status { return f.runner.Status(f.ctx, f.plan) }
