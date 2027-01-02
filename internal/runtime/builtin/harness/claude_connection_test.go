@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dagucloud/dagu/v3/internal/agentcli"
 	"github.com/dagucloud/dagu/v3/internal/aigateway"
 	"github.com/dagucloud/dagu/v3/internal/cmn/config"
 	"github.com/dagucloud/dagu/v3/internal/connection"
@@ -94,7 +95,8 @@ func TestMain(m *testing.M) {
 	for name, script := range scripts {
 		dir := filepath.Join(root, name)
 		if err = os.Mkdir(dir, 0o750); err == nil {
-			err = os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755)
+			cli, _ := agentcli.Lookup(name)
+			err = os.WriteFile(filepath.Join(dir, cli.Harness.Binary), []byte(script), 0o755)
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -117,12 +119,15 @@ type testCLI struct {
 
 var testCLIs = map[string]testCLI{
 	// aider keeps its config in its home.
-	"aider":  {protocol: connection.ProtocolOpenAIChat, auth: connection.AuthBearer, configEnv: "HOME"},
-	"claude": {protocol: connection.ProtocolAnthropicMessages, auth: connection.AuthXAPIKey, configEnv: "CLAUDE_CONFIG_DIR"},
-	"codex":  {protocol: connection.ProtocolOpenAIResponses, auth: connection.AuthBearer, configEnv: "CODEX_HOME"},
-	"gemini": {protocol: connection.ProtocolGeminiGenerateContent, auth: connection.AuthXGoogAPIKey, configEnv: "GEMINI_CLI_HOME"},
-	"goose":  {protocol: connection.ProtocolAnthropicMessages, auth: connection.AuthXAPIKey, configEnv: "GOOSE_PATH_ROOT"},
-	"kimi":   {protocol: connection.ProtocolOpenAIResponses, auth: connection.AuthBearer, configEnv: "KIMI_CODE_HOME"},
+	"aider": {protocol: connection.ProtocolOpenAIChat, auth: connection.AuthBearer, configEnv: "HOME"},
+	// antigravity takes its folder as an option, and Dagu names it in this
+	// variable too.
+	"antigravity": {protocol: connection.ProtocolGeminiGenerateContent, auth: connection.AuthXGoogAPIKey, configEnv: "AGY_GEMINI_DIR"},
+	"claude":      {protocol: connection.ProtocolAnthropicMessages, auth: connection.AuthXAPIKey, configEnv: "CLAUDE_CONFIG_DIR"},
+	"codex":       {protocol: connection.ProtocolOpenAIResponses, auth: connection.AuthBearer, configEnv: "CODEX_HOME"},
+	"gemini":      {protocol: connection.ProtocolGeminiGenerateContent, auth: connection.AuthXGoogAPIKey, configEnv: "GEMINI_CLI_HOME"},
+	"goose":       {protocol: connection.ProtocolAnthropicMessages, auth: connection.AuthXAPIKey, configEnv: "GOOSE_PATH_ROOT"},
+	"kimi":        {protocol: connection.ProtocolOpenAIResponses, auth: connection.AuthBearer, configEnv: "KIMI_CODE_HOME"},
 	// opencode keeps its login below XDG_DATA_HOME, a folder of the
 	// attempt.
 	"opencode": {protocol: connection.ProtocolOpenAIChat, auth: connection.AuthBearer, configEnv: "XDG_DATA_HOME"},

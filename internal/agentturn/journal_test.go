@@ -260,16 +260,20 @@ func TestBeginWhileTurnsEnd(t *testing.T) {
 }
 
 // The first turn of a CLI that chooses the ID of its conversation leaves its
-// files in the private folder of the attempt, which goes whole.
+// files in the private folder of the attempt, which goes whole. So does the home
+// of a CLI in a sandbox, whose logs can hold the conversation too.
 func TestSweepAttemptDir(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()
-	attempt := filepath.Join(tmp, "dagu-codex-1")
+	attempt, home := filepath.Join(tmp, "dagu-codex-1"), filepath.Join(tmp, "dagu-codex-3")
 	dir := filepath.Join(attempt, "sessions")
 	turn := turnProcess{
 		DataDir: t.TempDir(),
-		Files:   agentturn.Files{CLI: "codex", Dir: dir, AttemptDir: attempt},
-		Placed:  []string{filepath.Join(dir, "2026", "12", "20", "rollout-2026-12-20T10-00-00-"+other+".jsonl")},
+		Files:   agentturn.Files{CLI: "codex", Dir: dir, AttemptDir: attempt, HomeDir: home},
+		Placed: []string{
+			filepath.Join(dir, "2026", "12", "20", "rollout-2026-12-20T10-00-00-"+other+".jsonl"),
+			filepath.Join(home, "logs", "transcript.jsonl"),
+		},
 	}
 	mine := filepath.Join(tmp, "dagu-codex-2", "sessions", "keep.jsonl")
 	require.NoError(t, writeFile(mine))
@@ -279,6 +283,7 @@ func TestSweepAttemptDir(t *testing.T) {
 
 	sweep(t, turn.DataDir)
 	assert.NoDirExists(t, attempt)
+	assert.NoDirExists(t, home)
 	assert.FileExists(t, mine)
 	assert.Empty(t, entries(t, turn.DataDir))
 }

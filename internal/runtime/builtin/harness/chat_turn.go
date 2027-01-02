@@ -4,9 +4,11 @@
 package harness
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -51,6 +53,19 @@ var (
 	errNoConversationFile = errors.New("the CLI wrote no file of its conversation, so the conversation cannot continue")
 )
 
+// turnSetupFile is the file of a conversation in the store that holds the
+// turnSetup of the first turn, for an adapter with KeepsSetup. No turn places it
+// where the CLI or a tool of the agent could change it.
+const turnSetupFile = "dagu-setup.json"
+
+// turnSetup is what the first turn of a CLI with KeepsSetup decides for every
+// later one.
+type turnSetup struct {
+	WorkDir string `json:"workDir"`
+	// HarnessRun tells that harness.run ran the turn.
+	HarnessRun bool `json:"harnessRun"`
+}
+
 // turnRetryInterval is the time between two tries to start a turn in a
 // conversation in which a turn of another DAG-run is active.
 const turnRetryInterval = time.Second
@@ -73,6 +88,12 @@ type chatTurn struct {
 	system    string
 	skillList string
 	record    dagrun.ConversationTurn
+	// harness tells that the turn is one of harness.run, and shell that its CLI
+	// can run commands.
+	harness bool
+	shell   bool
+	// setup is the content of turnSetupFile that the turn adds, or nil.
+	setup []byte
 	// root is the root DAG-run and name the conversation of the turn.
 	root ir.DAGRunRef
 	name string
@@ -135,15 +156,21 @@ func (e *harnessExecutor) startChatTurn(ctx context.Context, cfg providerConfig,
 		return nil, errors.New("chat: the conversation belongs to an ACP agent, which a CLI turn cannot continue")
 	}
 	t.adapter, t.cli, t.turn, t.effort = adapter, cli.Name, agentcli.Turn{Resume: len(t.head.Files) > 0}, cfg.effort
+	t.harness, t.shell = harness, harness
+	if run := e.step.AgentRun; run != nil && run.CLI != nil && run.CLI.Builtin != nil {
+		t.shell = run.CLI.Builtin.Shell != nil
+	}
 	switch {
 	case adapter.NewID != nil:
 		t.turn.ID = adapter.NewID(t.root, t.name)
 	case t.turn.Resume:
 		// The names of the files of the head hold the ID that the first
 		// turn learned.
-		names := make([]string, len(t.head.Files))
-		for i, file := range t.head.Files {
-			names[i] = file.Name
+		var names []string
+		for _, file := range t.head.Files {
+			if file.Name != turnSetupFile {
+				names = append(names, file.Name)
+			}
 		}
 		if t.turn.ID, err = adapter.IDOf(names); err != nil {
 			t.release(ctx)
@@ -344,7 +371,7 @@ func (t *chatTurn) place(ctx context.Context, env []string, workDir string, file
 	if t == nil {
 		return workDir, nil
 	}
-	if t.adapter.RealWorkDir {
+	if t.adapter.RealWorkDir || t.adapter.KeepsSetup {
 		var err error
 		if workDir, err = realDir(workDir); err != nil {
 			return "", fmt.Errorf("chat: resolve the working directory: %w", err)
@@ -354,7 +381,7 @@ func (t *chatTurn) place(ctx context.Context, env []string, workDir string, file
 	if err != nil {
 		return "", fmt.Errorf("chat: place the conversation: %w", err)
 	}
-	return workDir, t.fill(ctx, workDir, placement, files.holding(placement.Dir))
+	return workDir, t.fill(ctx, workDir, placement, files.holding(placement.Dir), "")
 }
 
 // realDir returns the absolute path of dir with every symbolic link resolved.
@@ -384,7 +411,7 @@ func (t *chatTurn) placeInSandbox(ctx context.Context, env []string, workDir str
 		return nil, fmt.Errorf("chat: make the folder of the conversation: %w", err)
 	}
 	dir := filepath.Join(private, "conversation")
-	if err := t.fill(ctx, workDir, agentcli.Placement{Dir: dir, Folder: placement.Folder}, private); err != nil {
+	if err := t.fill(ctx, workDir, agentcli.Placement{Dir: dir, Folder: placement.Folder}, private, files.holding(placement.Dir)); err != nil {
 		return nil, err
 	}
 	shares := []client.Share{{Path: placement.Dir, Source: dir}}
@@ -403,12 +430,13 @@ func (t *chatTurn) placeInSandbox(ctx context.Context, env []string, workDir str
 
 // fill records the folders of placement in the journal of the turns, with
 // attemptDir, the private folder of the attempt that holds them, if any, and
-// puts the files of the head there for a CLI that runs in workDir.
-func (t *chatTurn) fill(ctx context.Context, workDir string, placement agentcli.Placement, attemptDir string) error {
+// homeDir, that of a CLI in a sandbox, if any. It puts the files of the head
+// there for a CLI that runs in workDir.
+func (t *chatTurn) fill(ctx context.Context, workDir string, placement agentcli.Placement, attemptDir, homeDir string) error {
 	var err error
 	if t.placed, err = agentturn.NewJournal(config.GetConfig(ctx).Paths.HostDataDir()).Begin(ctx, agentturn.Files{
 		CLI: t.cli, Conversation: t.turn.ID, Dir: filepath.Join(placement.Dir, filepath.FromSlash(placement.Folder)),
-		StateDir: placement.StateDir, AttemptDir: attemptDir,
+		StateDir: placement.StateDir, AttemptDir: attemptDir, HomeDir: homeDir,
 	}); err != nil {
 		return fmt.Errorf("chat: %w", err)
 	}
@@ -418,7 +446,13 @@ func (t *chatTurn) fill(ctx context.Context, workDir string, placement agentcli.
 		return fmt.Errorf("chat: open the folder of the conversation: %w", err)
 	}
 	defer func() { _ = root.Close() }()
+	var setup []byte
 	if _, err := t.conv.ReadFiles(ctx, func(file dagrun.ConversationFile, data io.Reader) error {
+		if t.adapter.KeepsSetup && file.Name == turnSetupFile {
+			var err error
+			setup, err = io.ReadAll(data)
+			return err
+		}
 		return writeConversationFile(root, file.Name, func(w io.Writer) error {
 			if t.adapter.Rewrite != nil {
 				return t.adapter.Rewrite(w, file.Name, data, agentcli.Continuation{
@@ -430,6 +464,34 @@ func (t *chatTurn) fill(ctx context.Context, workDir string, placement agentcli.
 		})
 	}); err != nil {
 		return fmt.Errorf("chat: place the conversation: %w", err)
+	}
+	if t.adapter.KeepsSetup {
+		return t.checkSetup(setup, workDir)
+	}
+	return nil
+}
+
+// checkSetup sets the setup of a first turn, which runs in workDir. It checks a
+// later turn against kept, the setup in the store, and fails one for which the
+// CLI would keep what the turn cannot have.
+func (t *chatTurn) checkSetup(kept []byte, workDir string) error {
+	if !t.turn.Resume {
+		var err error
+		if t.setup, err = json.Marshal(turnSetup{WorkDir: workDir, HarnessRun: t.harness}); err != nil {
+			return fmt.Errorf("chat: write the setup of the conversation: %w", err)
+		}
+		return nil
+	}
+	var first turnSetup
+	if err := json.Unmarshal(kept, &first); err != nil {
+		return fmt.Errorf("chat: read the setup of the conversation: %w", err)
+	}
+	switch {
+	case first.HarnessRun && !t.harness:
+		return fmt.Errorf("chat: %s keeps every tool that it has in harness.run, where the conversation began, so no agent.run step can continue it; use harness.run for this step, or agent.run for the first one", t.cli)
+	case t.shell && first.WorkDir != workDir:
+		return fmt.Errorf("chat: %s runs the commands of a conversation in the working directory of its first turn, %s, and this step runs in %s; set the same working_dir for each step of the conversation",
+			t.cli, first.WorkDir, workDir)
 	}
 	return nil
 }
@@ -502,6 +564,9 @@ func (t *chatTurn) keep(ctx context.Context, succeeded bool, reply string, mask 
 	if err != nil {
 		t.release(ctx)
 		return fmt.Errorf("chat: read the files of the conversation: %w", err)
+	}
+	if t.setup != nil {
+		updates = append(updates, dagrun.ConversationFileUpdate{Name: turnSetupFile, Data: bytes.NewReader(t.setup)})
 	}
 	record := t.record
 	record.SessionID = t.turn.ID

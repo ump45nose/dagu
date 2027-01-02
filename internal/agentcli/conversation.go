@@ -46,6 +46,19 @@ type Conversation struct {
 	// directory and names the folder of its files after the result. Its
 	// turns run in the resolved folder, the workDir of Place.
 	RealWorkDir bool
+	// KeepsSetup reports that every turn of the CLI keeps the agent of the
+	// first one, with its tools, and runs commands in the working directory of
+	// the first one. Its turns run in the resolved folder, as with RealWorkDir,
+	// also without a built-in tool. A turn that can run commands fails in
+	// another folder than that of the first, and a turn of agent.run fails after
+	// a first one of harness.run, whose agent has every tool of the CLI.
+	KeepsSetup bool
+	// TextSchema reports that a turn of the CLI takes no output_schema, as a
+	// CLI without Driver.Schema, while an attempt of no conversation does.
+	TextSchema bool
+	// CheckTools, when set, returns an error for built-in tools that a turn
+	// cannot turn on together, while an attempt of no conversation can.
+	CheckTools func(b *ir.BuiltinTools) error
 	// Files returns the sorted slash paths of the regular files of
 	// conversation id in fsys, the folder of these files.
 	Files func(fsys fs.FS, id string) ([]string, error)

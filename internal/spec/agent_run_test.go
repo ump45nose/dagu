@@ -555,15 +555,19 @@ func TestAgentRunNeedsAConnection(t *testing.T) {
 	}
 }
 
-// harness.run takes MCP servers and a conversation with kimi only on a model
-// connection, in the step and in an entry of its fallback. The one of the DAG can
-// be it, as ai.require_connections decides at the start of the step. Without these
-// keys, kimi runs on its own sign-in.
+// harness.run takes MCP servers and a conversation with antigravity and kimi only
+// on a model connection, in the step and in an entry of its fallback. The one of
+// the DAG can be it, as ai.require_connections decides at the start of the step.
+// Without these keys, both run on their own sign-in.
 func TestHarnessNeedsAConnection(t *testing.T) {
 	t.Parallel()
 
-	const required = ": connection_required: harness.run takes mcp_servers, ask_user, chat and conversation with kimi only on a model connection"
+	const required = ": connection_required: harness.run takes mcp_servers, ask_user, chat and conversation with %s only on a model connection"
 	for with, field := range map[string]string{
+		"{ provider: antigravity, connection: c, model: m, prompt: hi, mcp_servers: [docs] }":  "",
+		"{ provider: antigravity, prompt: hi, mcp_servers: [docs] }":                           "with.connection",
+		"{ provider: antigravity, connection: c, model: m, prompt: hi, chat: true }":           "",
+		"{ provider: antigravity, prompt: hi, conversation: c }":                               "with.connection",
 		"{ provider: kimi, prompt: hi }":                                                       "",
 		"{ provider: kimi, connection: c, model: m, prompt: hi, mcp_servers: [docs] }":         "",
 		"{ provider: kimi, prompt: hi, mcp_servers: [docs] }":                                  "with.connection",
@@ -579,7 +583,11 @@ func TestHarnessNeedsAConnection(t *testing.T) {
 			continue
 		}
 		require.ErrorIs(t, err, connection.ErrConnectionRequired, with)
-		require.ErrorContains(t, err, "field 'steps.s."+field+"'"+required, with)
+		provider := "kimi"
+		if strings.Contains(with, "antigravity") {
+			provider = "antigravity"
+		}
+		require.ErrorContains(t, err, "field 'steps.s."+field+"'"+fmt.Sprintf(required, provider), with)
 		_, err = spec.LoadYAML(t.Context(), []byte("llm: { connection: c, model: m }\nsteps:\n  - id: s\n    action: harness.run\n    with: "+with+"\n"), spec.WithDAGsDir(t.TempDir()))
 		require.NoError(t, err, with)
 	}

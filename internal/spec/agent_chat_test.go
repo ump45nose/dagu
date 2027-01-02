@@ -60,12 +60,22 @@ func TestAgentChatStepErrors(t *testing.T) {
 steps:
   - action: agent.run
     with: { provider: gemini, prompt: Hi., chat: true }
-`, `the provider "gemini" cannot hold a conversation in agent.run; use "claude" or "codex" or "kimi"`},
+`, `the provider "gemini" cannot hold a conversation in agent.run; use "antigravity" or "claude" or "codex" or "kimi"`},
+		{"antigravity write", `
+steps:
+  - action: agent.run
+    with: { provider: antigravity, prompt: Hi., chat: true, tools: { builtin: { read: true, write: true } } }
+`, `the provider "antigravity" turns on write and edit only together, and only with read`},
+		{"antigravity edit without read", `
+steps:
+  - action: agent.run
+    with: { provider: antigravity, prompt: Hi., chat: true, tools: { builtin: { write: true, edit: true } } }
+`, `the provider "antigravity" turns on write and edit only together, and only with read`},
 		{"codex harness.run", `
 steps:
   - action: harness.run
     with: { provider: codex, prompt: Hi., chat: true }
-`, `the provider "codex" cannot hold a conversation in harness.run; use "claude" or "kimi"`},
+`, `the provider "codex" cannot hold a conversation in harness.run; use "antigravity" or "claude" or "kimi"`},
 		{"DAG-level harness", `
 harness: { provider: claude, chat: true }
 steps:
@@ -87,6 +97,11 @@ steps:
   - action: harness.run
     with: { provider: claude, prompt: Hi., chat: true, input_format: stream-json }
 `, `option_conflict: option "--input-format" makes the CLI read its stdin`},
+		{"antigravity stream-json input", `
+steps:
+  - action: harness.run
+    with: { provider: antigravity, connection: c, model: m, prompt: Hi., chat: true, args: ["--input-format=stream-json", "--output-format", "stream-json"] }
+`, `option_conflict: option "--input-format" makes the CLI read its stdin`},
 		{"output_schema", `
 steps:
   - action: agent.run
@@ -103,6 +118,11 @@ steps:
   - action: harness.run
     with: { provider: claude, prompt: Hi., chat: true, args: ["-r", "abc"] }
 `, `short option "-r"`},
+		{"antigravity agent", `
+steps:
+  - action: harness.run
+    with: { provider: antigravity, connection: c, model: m, prompt: Hi., chat: true, args: ["--agent", "reviewer"] }
+`, `option_conflict: option "--agent"`},
 		{"option value", `
 steps:
   - action: harness.run
@@ -176,7 +196,7 @@ steps:
 steps:
   - action: harness.run
     with: { provider: codex, prompt: Hi., conversation: main }
-`, `the provider "codex" cannot hold a conversation in harness.run; use "claude" or "kimi"`},
+`, `the provider "codex" cannot hold a conversation in harness.run; use "antigravity" or "claude" or "kimi"`},
 		{"session", `
 steps:
   - action: harness.run

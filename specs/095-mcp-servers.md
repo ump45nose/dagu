@@ -123,7 +123,7 @@ These steps can use `mcp_servers`:
 | --- | --- |
 | `chat.completion` | Every model |
 | `agent.run` | Every [driven provider](091-agent-node.md#driven-providers), such as `claude`, `codex` and `gemini`, and a local ACP agent |
-| `harness.run` | `claude`, `kimi` on a [model connection](093-model-connections.md), and a local ACP agent ([Spec 067](067-harness.md#mcp-servers)) |
+| `harness.run` | `claude`, `antigravity` and `kimi` on a [model connection](093-model-connections.md), and a local ACP agent ([Spec 067](067-harness.md#mcp-servers)) |
 
 With any other agent, the key is a validation error that names the provider.
 

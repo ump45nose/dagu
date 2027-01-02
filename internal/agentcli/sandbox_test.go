@@ -106,7 +106,7 @@ func TestReleaseBuild(t *testing.T) {
 func TestReleases(t *testing.T) {
 	linked, static := []Libc{LibcGNU, LibcMusl}, []Libc{LibcNone, LibcGNU, LibcMusl}
 	for name, want := range map[string][]Libc{
-		"claude": linked, "codex": static, "copilot": linked, "goose": static, "kimi": {LibcGNU}, "opencode": linked,
+		"antigravity": {LibcGNU}, "claude": linked, "codex": static, "copilot": linked, "goose": static, "kimi": {LibcGNU}, "opencode": linked,
 	} {
 		cli, ok := Lookup(name)
 		require.True(t, ok, name)

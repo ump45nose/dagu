@@ -1461,6 +1461,11 @@ func (e *harnessExecutor) startAndWaitLocked(ctx context.Context, start func() (
 		if viewErr != nil {
 			e.exitCode = 1
 			_ = cleanupStdoutSpool(stdout)
+			if err != nil {
+				// A CLI that was killed leaves its events without an end.
+				e.exitCode = exitCodeFromError(err)
+				err = formatProcessFailure(err, tw.Tail(), "")
+			}
 			return nil, errors.Join(err, viewErr)
 		}
 		if replyErr := turn.readReply(stdout, outputLimit(ctx)); replyErr != nil {

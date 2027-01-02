@@ -297,11 +297,11 @@ When several turns wait, any of them can be the next. A turn whose process died 
 | Action | `chat` | `ask_user` | `conversation` |
 | --- | --- | --- | --- |
 | `chat.completion` | Any provider | Any provider | Not available |
-| `agent.run` | `claude`, `codex`, `kimi`, or an ACP agent | `claude`, `codex` or `kimi` | `claude`, `codex`, `kimi`, or an ACP agent |
-| `harness.run` | `claude`, `kimi`, or an ACP agent | `claude` or `kimi` | `claude`, `kimi`, or an ACP agent |
+| `agent.run` | `antigravity`, `claude`, `codex`, `kimi`, or an ACP agent | `antigravity`, `claude`, `codex` or `kimi` | `antigravity`, `claude`, `codex`, `kimi`, or an ACP agent |
+| `harness.run` | `antigravity`, `claude`, `kimi`, or an ACP agent | `antigravity`, `claude` or `kimi` | `antigravity`, `claude`, `kimi`, or an ACP agent |
 
-In `harness.run`, `kimi` takes these keys only on a [model connection](093-model-connections.md). Without one,
-validation fails with `connection_required`.
+In `harness.run`, `antigravity` and `kimi` take these keys only on a
+[model connection](093-model-connections.md). Without one, validation fails with `connection_required`.
 
 An ACP agent of `harnesses` works with `chat` and `conversation`, but not with
 `ask_user`, `output_schema`, `session` or `fallback`. See [ACP agents](#acp-agents).
@@ -339,6 +339,28 @@ session a turn uses. These are validation errors:
 
 Dagu checks the options again when a turn starts, after it has replaced the references in them. The error
 contains `option_conflict`.
+
+### The session of `antigravity`
+
+`antigravity` also writes the text of a session to files that all sessions of the user share. In `agent.run`, and
+on a model connection, these files go away with the folder of the attempt. In `harness.run` on the sign-in of the
+user, Dagu could not remove the text of one session from them, so there it holds no conversation.
+
+The CLI binds a session to its first turn, which decides more than with the other CLIs:
+
+- **Working directory.** The CLI runs each command in the working directory of the first turn. So every turn
+  starts in the working directory of its step, also without a built-in tool. A later turn that can run commands
+  fails in another directory than that of the first turn, before the CLI starts. In `agent.run`, such a turn has
+  the tool `shell`. In `harness.run`, each turn is one.
+- **Built-in tools.** A later `agent.run` step can turn on others. In each turn, the model sees all built-in
+  tools, and the CLI refuses each call of one that the step leaves off.
+- **Action.** When `harness.run` runs the first turn, the agent has every tool of the CLI and the setup of the
+  project in each turn. So a later turn of `agent.run` fails before the CLI starts. When `agent.run` runs the
+  first turn, a later turn of `harness.run` works, with the built-in tools of `agent.run` alone.
+- **`system`.** The first turn sets it. Dagu puts the `system` of a later step before the prompt of that step. A
+  later step without `system` keeps the one of the first turn.
+- **Notes of the agent.** Plans, scratch files and logs that the CLI keeps beside a session last one turn. The
+  messages and the results of the tools stay.
 
 ## ACP agents
 

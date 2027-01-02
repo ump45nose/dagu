@@ -91,8 +91,8 @@ The step has `action: harness.run`. Its `with` takes these keys:
 | `acp_permission` | string | How Dagu answers when an ACP agent asks for permission. See [Permissions](#permissions). |
 | `session`, `session_config` | string, list | The session that an ACP agent continues, and its settings. See [Session continuation](#session-continuation). |
 | `managed` | boolean | Whether `opencode` runs on a server that Dagu manages. See [Managed OpenCode](#managed-opencode). |
-| `chat`, `ask_user` | boolean | Let a person talk with the agent, or answer its questions, as in [Spec 114](114-agent-conversations.md#chat-steps). `claude` takes them, and `kimi` on a model connection. |
-| `conversation` | string | The name of a conversation that several steps share, as in [Spec 114](114-agent-conversations.md#conversations-across-steps). `claude` takes it, and `kimi` on a model connection. |
+| `chat`, `ask_user` | boolean | Let a person talk with the agent, or answer its questions, as in [Spec 114](114-agent-conversations.md#chat-steps). `claude` takes them, and `antigravity` and `kimi` on a model connection. |
+| `conversation` | string | The name of a conversation that several steps share, as in [Spec 114](114-agent-conversations.md#conversations-across-steps). `claude` takes it, and `antigravity` and `kimi` on a model connection. |
 
 Any other key is an option for the agent CLI, in a [deprecated form](#options-as-keys-deprecated).
 
@@ -321,6 +321,9 @@ How the agent gets `stdin` depends on the provider:
 - A CLI that reads its standard input beside the prompt gets the text there.
 - Any other built-in CLI, an entry with `prompt_mode: stdin` and an ACP agent get the text after the
   prompt and a blank line.
+
+`antigravity` accepts up to 190,000 bytes of prompt and `stdin` together. A longer text fails the attempt, since
+the CLI would cut it.
 
 ### Prompt files
 
@@ -796,15 +799,19 @@ you trust.
 `mcp_servers` gives the agent the tools of MCP servers, through the MCP gateway.
 [Spec 095](095-mcp-servers.md#the-key-mcp_servers) defines the entries and the rules for tools that change something.
 
-It works with `claude`, with `kimi` on a [model connection](093-model-connections.md), and with a local ACP
-agent. Any other provider, also in `fallback`, is a validation error, and so is `kimi` without a connection.
-These rules apply to `claude` and `kimi`:
+It works with `claude`, with `antigravity` and `kimi` on a [model connection](093-model-connections.md), and with
+a local ACP agent. Any other provider, also in `fallback`, is a validation error, and so are `antigravity` and
+`kimi` without a connection. These rules apply to `antigravity`, `claude` and `kimi`:
 
-- It sees no other MCP server, such as one of the user's own setup.
+- It sees no other MCP server, such as one of the user's own setup. `antigravity` still sees those of the
+  project, and `mcp_servers` approves none of their tools. One with the name of the gateway does not replace it.
 - It can call each tool that the gateway offers without asking.
 - The step cannot pass options that set its MCP servers or its tool permissions, such as `--mcp-config` or
-  `--allowedTools` of `claude`, or `--agent` of `kimi`. Nor can it pass short options in `args`, since Dagu
-  cannot tell what they mean. Both are validation errors, also for a step with `ask_user`.
+  `--allowedTools` of `claude`, or `--agent` of `antigravity` and `kimi`. Nor can it pass short options in `args`,
+  since Dagu cannot tell what they mean. Both are validation errors, also for a step with `ask_user`.
+- The step can pass the option that approves every tool, `--dangerously-skip-permissions` of `antigravity` and
+  `claude`. With `antigravity`, it also approves the tools of the project's MCP servers. The gateway still refuses
+  a tool that `unattended` does not name.
 
 **When the agent does not reach the gateway.** An agent that ends normally, but never connected to the
 gateway, worked without its tools. Such a step fails with `gateway_unavailable`.
@@ -935,7 +942,7 @@ match the schema as it is.
 
 ### Live progress
 
-While `claude` or `kimi` works, the stderr of the step shows what the agent says and does:
+While `antigravity`, `claude` or `kimi` works, the stderr of the step shows what the agent says and does:
 
 ```text
 I look at the tests first.
@@ -952,11 +959,15 @@ Model request failed (429 rate_limit): retry 1 of 10 in 2.4s
   name `server/tool`. A long line is cut.
 - With `claude`, a failed call has a second line with the reason, and the lines of a subagent are indented.
   `kimi` tells neither, and can report several calls together, once the first of them ends.
+- With `antigravity`, a failed call has the second line too. The start of a subagent is one line with its task,
+  and the CLI tells nothing else about it.
 - Secrets are masked, as in every log.
 
-The stdout of the step holds only the final answer, and arrives when the agent ends. When `claude` ends
-without an answer, for example at its limit of turns, the stdout holds the reason. With `kimi`, it is then
-empty. The web UI shows the stderr of a running step while its stdout is empty, so a person sees the progress
+The stdout of the step holds only the final answer, and arrives when the agent ends. With `antigravity`, it holds
+every message of the agent, as the CLI prints them without the progress. When `claude` ends without an answer,
+for example at its limit of turns, the stdout holds the reason. With `antigravity` and `kimi`, it is then empty.
+When `antigravity` ends in the middle of its answer, the step fails.
+The web UI shows the stderr of a running step while its stdout is empty, so a person sees the progress
 and then the answer.
 
 **Turning it off.** A pattern of `fail_on.output` also matches the progress. To match only the answer of

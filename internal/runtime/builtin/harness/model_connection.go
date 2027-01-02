@@ -130,6 +130,9 @@ type modelConnection struct {
 // The relay writes its lines to stepLog and ends with ctx.
 func (e *harnessExecutor) startModelConnection(ctx context.Context, cfg providerConfig, turns *aigateway.TurnLimit, files *attemptFiles, stepLog io.Writer) (*modelConnection, error) {
 	name, adapter := cfg.connection, cfg.cli.Model
+	if adapter.ModelSegment && !aigateway.ValidModelSegment(cfg.model) {
+		return nil, fmt.Errorf("connection %q: %s cannot use the model %q: it takes only an ID of at most 200 letters, digits, \".\", \"_\" and \"-\", without \"..\"", name, cfg.cli.Name, cfg.model)
+	}
 	if adapter.HostCheck != nil && e.sandbox == nil {
 		if err := adapter.HostCheck(); err != nil {
 			return nil, fmt.Errorf("connection %q: %w", name, err)
@@ -165,7 +168,8 @@ func (e *harnessExecutor) startModelConnection(ctx context.Context, cfg provider
 		return nil, fmt.Errorf("connection %q: %w", name, err)
 	}
 	route := agentcli.Route{
-		Protocol: protocol, BaseURL: relay.URL(), Model: cfg.model, Effort: cfg.effort, Sandboxed: e.sandbox != nil,
+		Protocol: protocol, BaseURL: relay.URL(), ConfigDir: configDir, Model: cfg.model, Effort: cfg.effort,
+		Sandboxed: e.sandbox != nil,
 	}
 	if adapter.Files != nil {
 		contents := adapter.Files(route)

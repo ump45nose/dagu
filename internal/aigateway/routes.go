@@ -118,8 +118,7 @@ func allow(protocol connection.Protocol, method, path, rawQuery string) (allowed
 	case table.modelPath != "" && strings.HasPrefix(path, table.modelPath+"/"):
 		var operation string
 		model, operation, _ = strings.Cut(strings.TrimPrefix(path, table.modelPath+"/"), ":")
-		// The model is one segment of the path.
-		if rule, ok = table.modelOps[operation]; ok && (!validModelID(model) || strings.Contains(model, "/")) {
+		if rule, ok = table.modelOps[operation]; ok && !ValidModelSegment(model) {
 			return allowedRoute{}, Fail(ReasonPathNotAllowed, "the path of the model is not valid")
 		}
 	}
@@ -142,6 +141,12 @@ func allow(protocol connection.Protocol, method, path, rawQuery string) (allowed
 func asksForAnswer(protocol connection.Protocol, method, path string) bool {
 	route, failure := allow(protocol, method, path, "")
 	return failure == nil && slices.Contains(answerRoutes, route.Name)
+}
+
+// ValidModelSegment reports whether model can be the one segment of a path
+// that names the model of a request, as in the Gemini API.
+func ValidModelSegment(model string) bool {
+	return validModelID(model) && !strings.ContainsAny(model, "/:")
 }
 
 // validModelID checks the {id} of the path of a model: at most 200 characters

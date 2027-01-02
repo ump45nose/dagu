@@ -62,9 +62,12 @@ type Prompt struct {
 	// escape, when set, returns the argument that the CLI reads as the
 	// prompt, for a CLI that reads some prompt arguments as something else.
 	escape func(prompt string) string
+	// max is the longest prompt in bytes that the CLI gives the model whole,
+	// or 0 for no limit. A longer one fails the attempt.
+	max int
 	// NotText, when set, is the option of the attempt that makes the CLI
 	// read its stdin as something other than the text of a prompt. The CLI
-	// then takes the prompt where Mode says but ignores it.
+	// then ignores the prompt, or reads it as such input.
 	NotText string
 }
 
@@ -74,6 +77,15 @@ func (p Prompt) arg(prompt string) string {
 		return prompt
 	}
 	return p.escape(prompt)
+}
+
+// checkPromptSize returns an error when prompt, as the CLI gets it, has more
+// than limit bytes, or nil for no limit.
+func checkPromptSize(prompt string, limit int) error {
+	if limit == 0 || len(prompt) <= limit {
+		return nil
+	}
+	return fmt.Errorf("the prompt has %d bytes, and the CLI gives the model at most %d; put the text in a file, and name the file in the prompt", len(prompt), limit)
 }
 
 // Attempt is one attempt of a CLI in a harness.run step.
@@ -114,6 +126,9 @@ func (inv Invocation) Args(a Attempt, prompt, script string) ([]string, []byte, 
 	if inv.FoldScript || p.Mode == ir.HarnessPromptModeStdin {
 		prompt, script = FoldScript(prompt, script), ""
 	}
+	if err := checkPromptSize(p.arg(prompt), p.max); err != nil {
+		return nil, nil, err
+	}
 	args := slices.Concat(inv.PrefixArgs, a.Args)
 	flags := inv.Flags(a.Options)
 	var promptArgs []string
@@ -149,6 +164,28 @@ func (inv Invocation) PromptOf(a Attempt) Prompt {
 		return inv.promptOf(inv, a)
 	}
 	return inv.Prompt
+}
+
+// notTextOption returns the option among flags, the arguments of the options
+// of an attempt, whose last value sets --input-format to other than text, or "".
+func notTextOption(flags []string) string {
+	var option, format string
+	for i, arg := range flags {
+		name, ok := argOption(arg)
+		if !ok || isShortOption(name) || optionKey(name) != "inputformat" {
+			continue
+		}
+		option, format = name, ""
+		if _, value, joined := strings.Cut(arg, "="); joined {
+			format = value
+		} else if i+1 < len(flags) {
+			format = flags[i+1]
+		}
+	}
+	if option == "" || format == "text" {
+		return ""
+	}
+	return option
 }
 
 // Flags returns the options as arguments of the CLI: those of LeadingKeys

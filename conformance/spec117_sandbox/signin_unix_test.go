@@ -41,32 +41,46 @@ cat > /dev/null
 cat "${CODEX_HOME:-$HOME/.codex}/auth.json"
 `
 
-// Once a person signed claude and codex in, agent steps without a key get
-// the credential: claude in a named sandbox and in one of its run, in the
-// folder that its variable names, and codex through a link in its own
-// folder. A step with the key or a token of claude gets none. Once the agents ended,
-// a run step and a shell of the named sandbox find neither the folder nor
-// the link. A credential that a person made in a named sandbox stays, and
-// codex uses it. dagu sandbox sign-in lists the sign-ins, and a sign-out
-// deletes the folder of one.
+// antigravitySignInStub is a CLI of the provider antigravity that shows the
+// credential of its sign-in where Antigravity CLI finds it, and puts a file of
+// its own in its place, as a renewal does.
+const antigravitySignInStub = `#!/bin/sh
+cat > /dev/null
+cd "$HOME/.gemini/antigravity-cli"
+cat antigravity-oauth-token
+echo renewed > renewed
+mv renewed antigravity-oauth-token
+`
+
+// Once a person signed antigravity, claude, and codex in, agent steps without
+// a key get the credential: claude in a named sandbox and in one of its run, in
+// the folder that its variable names, and the other two through a link in their
+// own folder. A step with the key or a token of claude gets none. Once the
+// agents ended, a run step and a shell of the named sandbox find neither the
+// folder nor a link, nor the file that took the place of one. A credential that
+// a person made in a named sandbox stays, and codex uses it. dagu sandbox
+// sign-in lists the sign-ins, and a sign-out deletes the folder of one.
 func TestSandboxSignIn(t *testing.T) {
 	t.Parallel()
 
 	h := newSandboxHost(t, smallSandboxes)
+	h.dagu.WriteExecutable("stubs/agy", antigravitySignInStub)
 	h.dagu.WriteExecutable("stubs/claude", claudeSignInStub)
 	h.dagu.WriteExecutable("stubs/codex", codexSignInStub)
+	signIn(t, h.dataDir(), "default", "antigravity", ".gemini/antigravity-cli/antigravity-oauth-token")
 	signIn(t, h.dataDir(), "default", "claude", ".credentials.json")
 	signIn(t, h.dataDir(), "default", "codex", "auth.json")
 
 	steps := h.run(t, 0, "run_sign_in.yaml", "STUBS="+h.dagu.ProjectPath("stubs"))
 	for name, want := range map[string]string{
-		"claude_named":   "claude of the namespace\n",
-		"claude_unnamed": "claude of the namespace\n",
-		"claude_keyed":   "a key\n",
-		"claude_token":   "a token\n",
-		"codex_named":    "codex of the namespace\n",
-		"left":           "no folder\nno link\n",
-		"codex_own":      "codex of the sandbox\n",
+		"antigravity_named": "antigravity of the namespace\n",
+		"claude_named":      "claude of the namespace\n",
+		"claude_unnamed":    "claude of the namespace\n",
+		"claude_keyed":      "a key\n",
+		"claude_token":      "a token\n",
+		"codex_named":       "codex of the namespace\n",
+		"left":              "no folder\nno link\nno link\n",
+		"codex_own":         "codex of the sandbox\n",
 	} {
 		require.Equal(t, "succeeded", steps[name].Status, "%s: %s", name, steps[name].Error)
 		require.Contains(t, steps[name].Stdout, want, name)
@@ -75,7 +89,7 @@ func TestSandboxSignIn(t *testing.T) {
 
 	list := h.dagu.RunWithEnv(h.env, "sandbox", "sign-in")
 	list.ExpectExitCode(0)
-	list.ExpectStdout("CLI     SIGNED IN\nclaude  yes\ncodex   yes\n")
+	list.ExpectStdout("CLI          SIGNED IN\nantigravity  yes\nclaude       yes\ncodex        yes\n")
 	data, err := os.ReadFile(h.dagu.ProjectPath("sign-in-dir"))
 	require.NoError(t, err)
 	dir := strings.TrimSpace(string(data))
@@ -93,7 +107,7 @@ func TestSandboxSignIn(t *testing.T) {
 // sign-in itself needs an account of the vendor.
 func signIn(t *testing.T, data, ns, cli, name string) {
 	t.Helper()
-	dir := filepath.Join(data, "sandboxes", "sign-ins", ns, cli)
-	require.NoError(t, os.MkdirAll(dir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(cli+" of the namespace\n"), 0o600))
+	file := filepath.Join(data, "sandboxes", "sign-ins", ns, cli, filepath.FromSlash(name))
+	require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o700))
+	require.NoError(t, os.WriteFile(file, []byte(cli+" of the namespace\n"), 0o600))
 }

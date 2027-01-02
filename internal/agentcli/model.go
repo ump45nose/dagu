@@ -33,6 +33,10 @@ type ModelAdapter struct {
 	// credential, or server of the CLI, which the connection decides
 	// (Spec 093 "Keys"), named as the CLI spells them.
 	Conflicts []string
+	// ModelSegment reports that the CLI reads a model ID that is not one
+	// segment of a path as something else than an ID. Such an ID fails an
+	// attempt on a connection before its CLI starts.
+	ModelSegment bool
 	// HostCheck, when set, fails an attempt on a connection before its CLI
 	// starts on the host, while the host has a configuration that the CLI
 	// reads beside the adapter's and that can change the route of the CLI.
@@ -62,6 +66,9 @@ type Route struct {
 	Protocol connection.Protocol
 	// BaseURL is the address of the relay of the attempt.
 	BaseURL string
+	// ConfigDir is the config directory of the attempt, for a CLI that takes
+	// it as an option.
+	ConfigDir string
 	// Model is the model ID of the attempt, and Effort its effort level, or
 	// "" for none.
 	Model  string

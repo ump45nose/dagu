@@ -103,8 +103,8 @@ type shares struct {
 	// mount namespace, as the mount point of a share or on the way to one,
 	// or as a link of a view, the views that use it.
 	made map[string]int
-	// links holds the target of each link of made.
-	links map[string]string
+	// links holds each link of made.
+	links map[string]wire.Link
 }
 
 // view is the mount namespace of a command with shares or excluded folders.
@@ -120,7 +120,7 @@ func newView() *view {
 }
 
 func newShares(root, keep string) *shares {
-	return &shares{root: root, keep: keep, stage: -1, fd: -1, slots: -1, made: map[string]int{}, links: map[string]string{}}
+	return &shares{root: root, keep: keep, stage: -1, fd: -1, slots: -1, made: map[string]int{}, links: map[string]wire.Link{}}
 }
 
 // hide makes the stage, and covers the folder of shares, in the mount
@@ -358,7 +358,7 @@ func (s *shares) makeLink(v *view, link wire.Link) error {
 		return err
 	}
 	s.record(link.Path)
-	s.links[link.Path] = link.Target
+	s.links[link.Path] = link
 	return nil
 }
 
@@ -420,9 +420,9 @@ func (s *shares) release(v *view) {
 		}
 		delete(s.made, p)
 		remove := removeMade
-		if target, ok := s.links[p]; ok {
+		if link, ok := s.links[p]; ok {
 			delete(s.links, p)
-			remove = func(p string) error { return removeLink(p, target) }
+			remove = func(string) error { return removeLink(link) }
 		}
 		if err := remove(p); err != nil && !errors.Is(err, unix.ENOENT) && !errors.Is(err, unix.ENOTEMPTY) {
 			log.Printf("remove %s, which init made for shares: %v", p, err)
@@ -773,18 +773,27 @@ func removeMade(p string) error {
 	return nil
 }
 
-// removeLink removes the symbolic link p, which follows no symbolic link on
-// its way, if it still leads to target, as init made it. Anything that a
-// program put in its place stays.
-func removeLink(p, target string) error {
-	parent, err := openDir(path.Dir(p), false)
+// removeLink removes link, which follows no symbolic link on its way, if it
+// still leads to its target, as init made it. Anything that a program put in
+// its place stays, but for a regular file in place of a link with Replaced.
+func removeLink(link wire.Link) error {
+	parent, err := openDir(path.Dir(link.Path), false)
 	if err != nil {
 		return err
 	}
 	defer closeFD(parent)
-	name := path.Base(p)
-	switch got, err := readLink(parent, name); {
-	case errors.Is(err, unix.EINVAL), err == nil && got != target:
+	name := path.Base(link.Path)
+	switch target, err := readLink(parent, name); {
+	case errors.Is(err, unix.EINVAL) && link.Replaced:
+		fd, st, err := openAt(parent, link.Path, name)
+		if err != nil {
+			return err
+		}
+		closeFD(fd)
+		if fileType(st) != unix.S_IFREG {
+			return nil
+		}
+	case errors.Is(err, unix.EINVAL), err == nil && target != link.Target:
 		return nil
 	case err != nil:
 		return err

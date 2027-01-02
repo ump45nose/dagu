@@ -12,10 +12,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dagucloud/dagu/v3/internal/agentturn"
 	"github.com/dagucloud/dagu/v3/internal/cmn/config"
 	"github.com/dagucloud/dagu/v3/internal/connection"
 	"github.com/dagucloud/dagu/v3/internal/ir"
@@ -146,6 +148,46 @@ func TestAgentRunCodexOwnSignIn(t *testing.T) {
 	assert.Equal(t, &ir.StepModelUsage{Models: []ir.ModelUsage{{
 		Provider: "codex", Model: "gpt-5", Calls: 1, InputTokens: 88, OutputTokens: 56,
 	}}}, meter.Snapshot())
+}
+
+// The private folder of an attempt of antigravity, where the CLI writes a
+// sign-in that it renews, stays during the attempt, and a sweep removes it when
+// Dagu and the CLI were killed. The file of the user stays.
+func TestAgentRunAntigravityOwnSignIn(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	signIn := filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")
+	require.NoError(t, os.MkdirAll(filepath.Dir(signIn), 0o700))
+	require.NoError(t, os.WriteFile(signIn, nil, 0o600))
+	run, err := setUpStep(t, "antigravity", agentRunStepOf("antigravity", ir.AgentRun{Prompt: "Review."}), nil, runtime.WithEnvVars("HOME="+home))
+	require.NoError(t, err)
+	env, done := run.start(t, run.ctx)
+	folder := env["AGY_GEMINI_DIR"]
+	link := filepath.Join(folder, "antigravity-cli", "antigravity-oauth-token")
+	target, err := os.Readlink(link)
+	require.NoError(t, err)
+	assert.Equal(t, signIn, target)
+	require.NoError(t, os.Remove(link))
+	require.NoError(t, os.WriteFile(link, []byte("renewed"), 0o600))
+
+	dataDir := config.GetConfig(run.ctx).Paths.HostDataDir()
+	require.NoError(t, agentturn.NewJournal(dataDir).Sweep(run.ctx, time.Second))
+	assert.FileExists(t, link)
+	// A copy of the journal is that of a killed Dagu: no process holds the lock
+	// of its entry.
+	killed := t.TempDir()
+	require.NoError(t, os.CopyFS(killed, os.DirFS(dataDir)))
+	require.NoError(t, agentturn.NewJournal(killed).Sweep(run.ctx, time.Second))
+	assert.FileExists(t, link, "the CLI still runs")
+	run.finish(t, `{"event":"result","result":{"status":"SUCCESS","response":""}}`, "0")
+	require.NoError(t, <-done)
+	assert.NoDirExists(t, folder)
+
+	require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o700))
+	require.NoError(t, os.WriteFile(link, []byte("renewed"), 0o600))
+	require.NoError(t, agentturn.NewJournal(killed).Sweep(run.ctx, time.Second))
+	assert.NoDirExists(t, folder)
+	assert.FileExists(t, signIn)
 }
 
 // On the sign-in of the CLI, no relay tells the kind of a failure, so the

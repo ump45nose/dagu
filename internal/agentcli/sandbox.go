@@ -60,6 +60,12 @@ type SignIn struct {
 	// link.
 	Home    string
 	HomeDir string
+	// ReplacesLink tells that the CLI puts a file in place of the symbolic
+	// link when it renews the credential. That file goes away with the link,
+	// and a command whose folder holds it on the host leaves none behind. It
+	// is set only where the renewal keeps the refresh token, by which the file
+	// of the sign-in stays valid.
+	ReplacesLink bool
 	// Args sign the CLI in without a browser on the host: it shows a link
 	// to open in a browser anywhere, and then takes the code that the page
 	// shows, or waits until the code that it shows is entered there.

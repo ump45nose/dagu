@@ -103,7 +103,7 @@ func callDetail(name string, arguments json.RawMessage, keys []string, dir strin
 			if value, ok := input[key]; !ok || json.Unmarshal(value, &detail) != nil {
 				continue
 			}
-			if key == claudeFileKey || key == claudeNotebookKey {
+			if key == claudeFileKey || key == claudeNotebookKey || key == antigravityPathKey {
 				return pathBelow(dir, detail)
 			}
 			return detail

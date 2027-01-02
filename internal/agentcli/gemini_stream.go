@@ -199,13 +199,22 @@ func (s *geminiStream) outcome(exitCode int) Outcome {
 // the CLI names name: a tool of a loopback MCP server by its name there,
 // and a built-in tool by its tool of Spec 090.
 func geminiToolName(name string) string {
-	for _, server := range []string{BridgeServer, GatewayServer} {
-		if tool, ok := strings.CutPrefix(name, geminiToolPrefix(server)); ok && tool != "" {
-			return tool
-		}
+	if tool, ok := geminiLoopbackTool(name); ok {
+		return tool
 	}
 	if builtin, ok := geminiCallNames[name]; ok {
 		return builtin
 	}
 	return name
+}
+
+// geminiLoopbackTool returns the name that the tool name of the CLI has on its
+// loopback MCP server, and false for another tool.
+func geminiLoopbackTool(name string) (string, bool) {
+	for _, server := range []string{BridgeServer, GatewayServer} {
+		if tool, ok := strings.CutPrefix(name, geminiToolPrefix(server)); ok && tool != "" {
+			return tool, true
+		}
+	}
+	return "", false
 }

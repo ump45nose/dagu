@@ -152,8 +152,9 @@ type Cmd struct {
 	Hidden []string
 	// Links are symbolic links that the files of the sandbox have while the
 	// command runs, where nothing else is: the programs of the sandbox see
-	// them too, but not where a link to a share leads. Start fails at one
-	// in a share or a hidden folder.
+	// them too, but not where a link to a share leads. A file that took the
+	// place of one with Replaced goes away with it. Start fails at one in a
+	// share or a hidden folder.
 	Links []Link
 	// Services are the ports of 127.0.0.1 of the host at which Dagu serves
 	// the command. The programs of the sandbox reach each at the same port of

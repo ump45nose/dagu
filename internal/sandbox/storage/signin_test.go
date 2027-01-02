@@ -40,7 +40,7 @@ func TestSignIns(t *testing.T) {
 		}
 		return got
 	}
-	assert.Equal(t, map[string]bool{"claude": false, "codex": false}, signedIn(defaultNamespace))
+	assert.Equal(t, map[string]bool{"antigravity": false, "claude": false, "codex": false}, signedIn(defaultNamespace))
 
 	claude, err := storage.SignInDir(host, defaultNamespace, "claude")
 	require.NoError(t, err)
@@ -52,7 +52,7 @@ func TestSignIns(t *testing.T) {
 	assert.False(t, signedIn(defaultNamespace)["claude"], "a link to the credential")
 	require.NoError(t, os.Remove(credentials))
 	require.NoError(t, os.WriteFile(credentials, []byte("{}"), 0o600))
-	assert.Equal(t, map[string]bool{"claude": true, "codex": false}, signedIn(defaultNamespace))
+	assert.Equal(t, map[string]bool{"antigravity": false, "claude": true, "codex": false}, signedIn(defaultNamespace))
 	assert.False(t, signedIn(ops)["claude"], "another namespace")
 
 	require.ErrorIs(t, storage.SignOut(ctx, host, defaultNamespace, "codex"), storage.ErrNotFound)
@@ -142,4 +142,69 @@ func TestPendingSignIn(t *testing.T) {
 
 	_, err = storage.StartSignIn(host, defaultNamespace, "gemini")
 	require.ErrorIs(t, err, storage.ErrNoSignIn)
+}
+
+// The credential of antigravity lies in folders of its sign-in, which only
+// the user of Dagu can open either. A folder that is a link, which a program
+// of a sandbox can make, holds no sign-in, and a new one takes the place of
+// the link. A sign-in that cannot be kept leaves the earlier one.
+func TestSignInInFolders(t *testing.T) {
+	host := storage.Host{Dir: t.TempDir()}
+	folder, file := filepath.Join(".gemini", "antigravity-cli"), "antigravity-oauth-token"
+	dir := filepath.Join(host.Dir, "sign-ins", "default", "antigravity")
+	try := func(token string) error {
+		t.Helper()
+		pending, err := storage.StartSignIn(host, defaultNamespace, "antigravity")
+		require.NoError(t, err)
+		require.NoError(t, os.MkdirAll(filepath.Join(pending.Dir, folder), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(pending.Dir, folder, file), []byte(token), 0o600))
+		signedIn, err := pending.End()
+		assert.Equal(t, err == nil, signedIn)
+		assert.NoDirExists(t, pending.Dir)
+		return err
+	}
+	signIn := func(token string) {
+		t.Helper()
+		require.NoError(t, try(token))
+		content, err := os.ReadFile(filepath.Join(dir, folder, file)) //nolint:gosec // the test's own folder
+		require.NoError(t, err)
+		assert.Equal(t, token, string(content))
+		for _, made := range []string{".gemini", folder} {
+			info, err := os.Lstat(filepath.Join(dir, made))
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o700)|os.ModeDir, info.Mode(), made)
+		}
+	}
+	signIn("first")
+	signIn("second")
+	lock := filepath.Join(dir, folder, "lock")
+	require.NoError(t, os.WriteFile(lock, nil, 0o600))
+	signIn("third")
+	assert.FileExists(t, lock, "the other files of the CLI stay")
+	if os.Geteuid() != 0 {
+		require.NoError(t, os.Chmod(filepath.Join(dir, folder), 0o500))
+		require.Error(t, try("lost"))
+		require.NoError(t, os.Chmod(filepath.Join(dir, folder), 0o700))
+		content, err := os.ReadFile(filepath.Join(dir, folder, file)) //nolint:gosec // the test's own folder
+		require.NoError(t, err)
+		assert.Equal(t, "third", string(content))
+	}
+
+	outside, sibling := t.TempDir(), filepath.Join(host.Dir, "sign-ins", "default", "codex")
+	for _, tc := range []struct{ link, target, reached string }{
+		{".gemini", outside, outside},
+		{".gemini", filepath.Join("..", "codex"), sibling},
+		{folder, filepath.Join("..", "..", "codex"), sibling},
+		{folder, filepath.Join("..", "real"), filepath.Join(dir, "real")},
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Join(tc.reached, "antigravity-cli"), 0o700))
+		require.NoError(t, os.RemoveAll(filepath.Join(dir, tc.link)))
+		require.NoError(t, os.Symlink(tc.target, filepath.Join(dir, tc.link)))
+		signedIn, err := storage.SignedIn(host, defaultNamespace, "antigravity")
+		require.NoError(t, err)
+		assert.False(t, signedIn, "%+v", tc)
+		signIn(tc.target)
+		assert.NoFileExists(t, filepath.Join(tc.reached, file), "%+v", tc)
+		assert.NoFileExists(t, filepath.Join(tc.reached, "antigravity-cli", file), "%+v", tc)
+	}
 }

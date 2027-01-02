@@ -305,10 +305,7 @@ func (e *harnessExecutor) startAttemptGateway(ctx context.Context, cfg providerC
 	if err != nil {
 		return nil, noFallbackError{fmt.Errorf("harness: %s: write the MCP config: %w", reasonGatewayUnavailable, err)}
 	}
-	g.args, g.env = delivery.Args, delivery.Env
-	for _, server := range servers {
-		g.args = append(g.args, cfg.cli.MCP.Harness.Approve(server)...)
-	}
+	g.args, g.env = append(delivery.Args, cfg.cli.MCP.Harness.Approve(servers)...), delivery.Env
 	return g, nil
 }
 

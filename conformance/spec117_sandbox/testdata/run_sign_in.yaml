@@ -6,6 +6,9 @@ params:
 env:
   - PATH: ${STUBS}:/usr/local/bin:/usr/bin:/bin
 steps:
+  - id: antigravity_named
+    action: harness.run
+    with: { provider: antigravity, prompt: Fix the tests. }
   - id: claude_named
     action: harness.run
     with: { provider: claude, prompt: Fix the tests. }
@@ -28,10 +31,12 @@ steps:
     with: { provider: codex, prompt: Fix the tests. }
   # What a later command of the named sandbox finds of the sign-ins.
   - id: left
-    depends: [claude_named, claude_unnamed, codex_named]
+    depends: [antigravity_named, claude_named, claude_unnamed, codex_named]
     run: |
       if [ -e "$(cat sign-in-dir)" ]; then echo folder; else echo no folder; fi
-      if [ -e /root/.codex/auth.json ] || [ -L /root/.codex/auth.json ]; then echo link; else echo no link; fi
+      for file in /root/.codex/auth.json /root/.gemini/antigravity-cli/antigravity-oauth-token; do
+        if [ -e "$file" ] || [ -L "$file" ]; then echo link; else echo no link; fi
+      done
   # A person signed codex in in the named sandbox own.
   - id: own_sign_in
     sandbox: { image: mirror.gcr.io/library/alpine:3.22, name: own }

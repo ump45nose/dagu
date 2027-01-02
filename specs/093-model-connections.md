@@ -292,7 +292,7 @@ For a CLI that [can use a model connection](#clis), the connection is:
 | --- | --- | --- |
 | `connection` | That connection | That connection |
 | No `connection`, but the DAG has `llm.connection` | `llm.connection` | The CLI's own sign-in |
-| Neither | The own sign-in of `claude` or `codex`. For any other CLI, validation fails with `connection_required`. | The CLI's own sign-in |
+| Neither | The own sign-in of `antigravity`, `claude` or `codex`. For any other CLI, validation fails with `connection_required`. | The CLI's own sign-in |
 
 This holds for the step and for each entry of `fallback` on its own. `ai.require_connections` refuses the
 own sign-in in both columns, and `harness.run` then uses `llm.connection` instead. See [Policy](#policy).
@@ -305,8 +305,8 @@ On its own sign-in, `harness.run` passes `model` and `effort` to the CLI without
 
 #### The own sign-in with `agent.run`
 
-An `agent.run` step of `claude` or `codex` without a connection runs on the sign-in that the CLI has on the
-host, for the operating system user of Dagu:
+An `agent.run` step of `antigravity`, `claude` or `codex` without a connection runs on the sign-in that the CLI
+has on the host, for the operating system user of Dagu:
 
 ```yaml
 steps:
@@ -319,26 +319,31 @@ steps:
 
 The attempt loads as little as [on a connection](#what-the-cli-does-not-load). Only the sign-in comes from the
 user. The CLI itself reads and renews it. Dagu only tells the CLI where it is, and never reads, copies, logs or
-stores it. Variables that Dagu removes for a connection, such as `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`
-and `OPENAI_API_KEY`, are removed here too. A relative `CLAUDE_CONFIG_DIR` or `CODEX_HOME` starts at the working
+stores it. Variables that Dagu removes for a connection, such as `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`,
+`GEMINI_API_KEY` and `OPENAI_API_KEY`, are removed here too. A relative `CLAUDE_CONFIG_DIR` or `CODEX_HOME` starts at the working
 directory of the step. On macOS, a relative `CLAUDE_CONFIG_DIR` stays as written, because its text names the entry
 of the keychain.
 
-| | `claude` | `codex` |
-| --- | --- | --- |
-| Where the CLI finds the sign-in | Where `claude auth login` stores it: on macOS in the keychain, elsewhere in a file of `~/.claude`. A step that sets `CLAUDE_CONFIG_DIR` uses the sign-in of that folder. | In the file `auth.json` of `~/.codex`, or of the folder that the step sets in `CODEX_HOME`. Dagu links the file into the setup of the attempt. |
-| Version of the CLI | 2.1.144 or later | No extra limit |
-| `model` | Optional. Without one, the CLI chooses. | Required |
-| `max_tool_iterations` | Works | Needs a connection, because Dagu counts the model requests there |
+| | `antigravity` | `claude` | `codex` |
+| --- | --- | --- | --- |
+| Where the CLI finds the sign-in | Where `agy login` stores it: in the keychain of the system, or in the file `antigravity-cli/antigravity-oauth-token` of `~/.gemini`. Dagu links the file into the setup of the attempt. | Where `claude auth login` stores it: on macOS in the keychain, elsewhere in a file of `~/.claude`. A step that sets `CLAUDE_CONFIG_DIR` uses the sign-in of that folder. | In the file `auth.json` of `~/.codex`, or of the folder that the step sets in `CODEX_HOME`. Dagu links the file into the setup of the attempt. |
+| Version of the CLI | No extra limit | 2.1.144 or later | No extra limit |
+| `model` | Optional. Without one, the CLI chooses. | Optional. Without one, the CLI chooses. | Required |
+| `max_tool_iterations` | Needs a connection, because Dagu counts the model requests there | Works | Needs a connection, because Dagu counts the model requests there |
 
-Validation finds a `codex` attempt without `model`, and one with `max_tool_iterations`. When the references of
-`model` resolve to an empty text, the step fails before a CLI starts. The step does not take `llm.model`, which
-belongs to `llm.connection`.
+Validation finds a `codex` attempt without `model`, and an attempt of `antigravity` or `codex` with
+`max_tool_iterations`. When the references of `model` resolve to an empty text, the step fails before a CLI
+starts. The step does not take `llm.model`, which belongs to `llm.connection`.
 
 `codex` cannot use its sign-in in two cases. The error then tells to set a connection:
 
 - `codex` keeps the sign-in in the keychain of the system, not in `auth.json`.
-- Dagu cannot create a link, which Windows allows only to some users.
+- Dagu cannot create a link, which Windows allows only to some users. `antigravity` has this limit too.
+
+When `antigravity` renews the sign-in of a file, it writes the new one into the setup of the attempt, in place of
+the link. That file goes away with the attempt, also after Dagu was killed, at the next attempt on that host. The
+file of the user stays valid, because a renewal keeps the part that renews it. So each later attempt renews the
+sign-in again, until the user runs `agy` or signs in.
 
 An attempt without a sign-in fails with `auth_required`, and the error names the command to sign in.
 
@@ -437,6 +442,7 @@ These CLIs can use a model connection:
 | CLI | Protocols, in the order that Dagu tries them | Effort levels |
 | --- | --- | --- |
 | `aider` | `openai-chat`, `anthropic-messages`, `gemini-generate-content` | `low` to `max` with `openai-chat`, none with the others |
+| `antigravity` | `gemini-generate-content` | `low` to `max` |
 | `claude` | `anthropic-messages` | `low` to `max` |
 | `cline` | `anthropic-messages`, `openai-chat`, `gemini-generate-content` | `low` to `xhigh` |
 | `codex` | `openai-responses` | `low` to `max` |
@@ -497,15 +503,23 @@ A `harness.run` step that relies on such a file behaves differently after you ad
   with the same error. Write the long form. `copilot`, `gemini` and `kimi` accept short options.
 - **Containers.** A step with a connection cannot run in a container, set on the step or on the DAG. Validation
   fails with `option_conflict`. A sandbox works ([Spec 117](117-sandbox.md)).
-- **System-wide configuration.** An administrator can set up `codex`, `copilot`, `droid`, `gemini`, `goose`,
-  `kilo`, `kimi` and `opencode` for every user of a host. Such a configuration can override the connection, so
-  each attempt fails while it exists ([Spec 091](091-agent-node.md#conditions-on-the-host)). Dagu does not look for
+- **System-wide configuration.** An administrator can set up `antigravity`, `codex`, `copilot`, `droid`,
+  `gemini`, `goose`, `kilo`, `kimi` and `opencode` for every user of a host. Such a configuration can override
+  the connection, so each attempt fails while it exists ([Spec 091](091-agent-node.md#conditions-on-the-host)). Dagu does not look for
   such a configuration of any other CLI, so there it can still override the connection. An attempt of
   `harness.run` on the own sign-in is not affected.
 
 ### Limits of single CLIs
 
 - `aider` on Windows can open the browser when an error message holds a URL.
+- `antigravity` takes only a model ID of at most 200 letters, digits, `.`, `_` and `-`, without `..`. From one
+  with a `/` or `:`, the CLI would read the address of another server. Any other ID fails the attempt before the
+  CLI starts.
+- `antigravity` in a `harness.run` step still loads the instructions, skills, agents, hooks and MCP servers of the
+  project. Its hooks and MCP servers run code.
+- `antigravity` always sends usage data to Google, at `play.googleapis.com/log`: its version, the operating
+  system, an ID that is new for each attempt, the model ID, the names of the tools, flags and times. The data
+  has no text of the prompt, the reply, `system`, a command or an error, and no key. No option turns it off.
 - `kilo` asks the model for up to 32000 output tokens. A model with a lower limit can refuse the request.
 - `kilo` in a `harness.run` step still loads the folders `.kilo` and `.kilocode` in the home of the user.
 - `kimi` in a `harness.run` step still loads the instructions, skills and agents of the folder `.agents` in the
@@ -550,11 +564,11 @@ Dagu gets the token counts from different places:
 | The step runs on | Token counts |
 | --- | --- |
 | A model connection | Dagu reads them from the answers of the model provider. When these have none, `agent.run` takes the counts that the CLI reports, and `harness.run` shows them as not reported. |
-| The own sign-in of `claude` or `codex` | Dagu receives them from the telemetry of the CLI. When it has none, `agent.run` takes the counts that `codex` reports. Counts of `claude` and of `harness.run` are then shown as not reported. |
+| The own sign-in of `antigravity`, `claude` or `codex` | Dagu receives them from the telemetry of the CLI. When it has none, `agent.run` takes the counts that `antigravity` or `codex` reports. Counts of `claude` and of `harness.run` are then shown as not reported. |
 | The managed server of `opencode` | Dagu takes the counts that the server reports. |
 | Any other CLI on its own sign-in, or a CLI in a container | Shown as not reported |
 
-To receive the telemetry of `claude` or `codex`, Dagu replaces the log exporter that is set for the CLI. If you
+To receive the telemetry of `antigravity`, `claude` or `codex`, Dagu replaces the log exporter that is set for the CLI. If you
 collect the logs of these CLIs yourself, you get none from such a step.
 
 ## Configuration

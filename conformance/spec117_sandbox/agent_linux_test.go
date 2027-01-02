@@ -162,6 +162,7 @@ func TestSandboxAgentBuilds(t *testing.T) {
 	steps := h.run(t, 0, "run_agent_builds.yaml")
 
 	for name, output := range map[string]string{
+		"antigravity":   "1.6.7",
 		"claude":        "2.1.353 (Claude Code)",
 		"claude_again":  "2.1.353 (Claude Code)",
 		"claude_custom": "2.1.353 (Claude Code)",

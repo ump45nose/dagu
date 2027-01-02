@@ -98,7 +98,9 @@ func reach(in *agentcli.SignIn, dir string, env []string) (SignIn, error) {
 		return SignIn{}, fmt.Errorf("the folder of the CLI in the sandbox, %q, is not an absolute path", home)
 	}
 	for _, name := range in.Files {
-		out.Links = append(out.Links, guest.Link{Path: path.Join(home, name), Target: filepath.Join(dir, name)})
+		out.Links = append(out.Links, guest.Link{
+			Path: path.Join(home, name), Target: filepath.Join(dir, name), Replaced: in.ReplacesLink,
+		})
 	}
 	return out, nil
 }

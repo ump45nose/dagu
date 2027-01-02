@@ -65,7 +65,7 @@ func init() {
 				// The definition of an agent can turn tools off.
 				Refused: Refusal{"yolo", "yes", "autoapprove", "auto", "plan", "agent", "agentfile"},
 				// With -p, the CLI asks for no tool.
-				Approve: func(Server) []string { return nil },
+				Approve: func([]Server) []string { return nil },
 			},
 		},
 		Agent: &Driver{

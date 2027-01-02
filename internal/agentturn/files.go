@@ -33,6 +33,9 @@ type Files struct {
 	// AttemptDir is the private folder of the attempt that holds Dir, or ""
 	// for a Dir that outlives the attempt. The whole folder is the turn's.
 	AttemptDir string `json:"attemptDir,omitempty"`
+	// HomeDir is another private folder of the attempt, in which its CLI
+	// keeps all other files, or "". It goes with AttemptDir.
+	HomeDir string `json:"homeDir,omitempty"`
 	// Made is the topmost folder of Dir, Dir included, that the turn makes,
 	// or "" when Dir was there. Begin sets it.
 	Made string `json:"made,omitempty"`
@@ -44,7 +47,7 @@ var errLinked = errors.New("a link replaced the folder or one above it")
 // resolved returns f with every link of its folders resolved, so that a link
 // that replaces one of them later shows, and with Made.
 func (f Files) resolved() (Files, error) {
-	for _, dir := range []*string{&f.Dir, &f.StateDir, &f.AttemptDir} {
+	for _, dir := range []*string{&f.Dir, &f.StateDir, &f.AttemptDir, &f.HomeDir} {
 		if *dir == "" {
 			continue
 		}
@@ -116,7 +119,11 @@ func openRoot(dir string) (*os.Root, error) {
 // with another turn.
 func (f Files) remove(shared bool) error {
 	if f.AttemptDir != "" {
-		return f.removeAttemptDir()
+		err := removeAttemptDir(f.AttemptDir)
+		if f.HomeDir != "" {
+			err = errors.Join(err, removeAttemptDir(f.HomeDir))
+		}
+		return err
 	}
 	if err := f.removeConversation(shared); err != nil {
 		return err
@@ -127,15 +134,15 @@ func (f Files) remove(shared bool) error {
 	return nil
 }
 
-// removeAttemptDir removes the private folder of the attempt, also when a
+// removeAttemptDir removes dir, a private folder of the attempt, also when a
 // process left a folder in it that its owner cannot write or read.
-func (f Files) removeAttemptDir() error {
-	root, err := openRoot(filepath.Dir(f.AttemptDir))
+func removeAttemptDir(dir string) error {
+	root, err := openRoot(filepath.Dir(dir))
 	if root == nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	name := filepath.Base(f.AttemptDir)
+	name := filepath.Base(dir)
 	if fileutil.RemoveAllInRoot(root, name) == nil {
 		return nil
 	}

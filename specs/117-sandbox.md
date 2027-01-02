@@ -74,7 +74,7 @@ there for `test`, and for later runs.
   Otherwise it is idle, whether it runs, [is stopping](#when-a-sandbox-stops) or is stopped.
 - **Agent CLI**: a coding agent that runs as a command-line program, such as `claude`.
 - **Namespace**: a separate set of DAGs and runs on one server. Each namespace has its own sandboxes.
-- **Namespace sign-in**: a sign-in of `claude` or `codex` that a person makes once for the steps of a
+- **Namespace sign-in**: a sign-in of `antigravity`, `claude` or `codex` that a person makes once for the steps of a
   namespace on one host.
 
 ## What a sandbox protects against
@@ -792,17 +792,20 @@ conversation with an ACP agent, which would need a named sandbox that outlives i
 ### Where the CLI comes from
 
 Dagu never uses the agent CLI of the host. It looks for the CLI in the sandbox, in the `PATH` of the step.
-When it is not there, Dagu can add the vendor's Linux build of these CLIs: `claude`, `codex`, `copilot`,
-`goose`, `kimi` and `opencode`.
+When it is not there, Dagu can add the vendor's Linux build of these CLIs: `antigravity`, `claude`, `codex`,
+`copilot`, `goose`, `kimi` and `opencode`.
 
 - Dagu downloads the build once for the host, checks it against a known digest, and shares it with the
   sandbox read-only. It picks the build that fits the image, also for an Alpine image. The log of the step
   tells of the download, which fails like that of an [image](#images) when the server sends nothing for
   one minute.
+- The build of `antigravity` needs glibc, as images based on Debian and Ubuntu have it. Its vendor has no build
+  for Alpine.
 - The build of `kimi` needs glibc and libstdc++, as images based on Debian and Ubuntu have them. Its vendor
   has no build for Alpine.
-- An entry of `harnesses` whose `binary` is one of these names gets the build too. An entry whose `binary`
-  is a path does not.
+- An entry of `harnesses` whose `binary` is the program of one of these CLIs gets the build too. The program of
+  `antigravity` is `agy`, and that of each other one has the name of the CLI. An entry whose `binary` is a path
+  does not get the build.
 - On Linux, adding a build needs Linux 5.12 or later. On an older kernel, the step fails and says so.
 
 For any other CLI, install it in the image or with [`setup`](#setup). Otherwise, the step fails and names
@@ -818,20 +821,20 @@ of these ways:
   sign-in in the sandbox.
 - **A model connection**, whose key [stays on the host](#model-connections-and-mcp-servers). A
   [driven provider](091-agent-node.md#driven-providers) of `agent.run` always uses one in a sandbox.
-- **A namespace sign-in.** A person signs `claude` or `codex` in once, and the `harness.run` steps of a
-  namespace use it. See [Sign-in for a namespace](#sign-in-for-a-namespace).
+- **A namespace sign-in.** A person signs `antigravity`, `claude` or `codex` in once, and the `harness.run` steps
+  of a namespace use it. See [Sign-in for a namespace](#sign-in-for-a-namespace).
 - **A sign-in in a named sandbox.** A person runs the CLI there once, for example with
   `dagu sandbox shell dev -- copilot`. This also works before a step used the sandbox. The sign-in lasts as
   long as the sandbox.
 
-When `claude`, `codex`, `copilot` or `gemini` has neither a key nor a sign-in, the error of the step names
-the variable for the key and the command for the sign-in. The command is `dagu sandbox sign-in` for
-`claude` and `codex`, and `dagu sandbox shell` for the other two. For a run on a worker, the error also
+When `antigravity`, `claude`, `codex`, `copilot` or `gemini` has neither a key nor a sign-in, the error of the
+step names the variable for the key and the command for the sign-in. The command is `dagu sandbox sign-in` for
+`antigravity`, `claude` and `codex`, and `dagu sandbox shell` for the other two. For a run on a worker, the error also
 names the worker on whose host the command must run.
 
 ### Sign-in for a namespace
 
-A person can sign `claude` and `codex` in once for all steps of a namespace on a host. This command signs
+A person can sign `antigravity`, `claude` and `codex` in once for all steps of a namespace on a host. This command signs
 `codex` in for the namespace `shop`:
 
 ```sh
@@ -851,7 +854,7 @@ steps:
 ```
 
 Every `harness.run` step of the namespace that runs in a sandbox on this host uses the sign-in, with
-`claude` or `codex` as its `provider` or in `fallback`, unless [another access](#which-access-a-cli-uses)
+`antigravity`, `claude` or `codex` as its `provider` or in `fallback`, unless [another access](#which-access-a-cli-uses)
 comes first. These do not use it:
 
 - an entry of `harnesses`, even when it runs the same program
@@ -890,31 +893,41 @@ the namespace can use the account.
 **A namespace sign-in is meant for one person.** For a team, or for steps that run on several workers, use a
 [model connection](093-model-connections.md) instead. Its key stays on the host, and no agent gets it.
 
-**On the host**, Dagu keeps the credential in a folder that only the Dagu user can open. Dagu itself never
-reads, logs or sends it. A step that runs without a sandbox runs as this user, so it can read the credential
-too.
+**On the host**, Dagu keeps the credential in a folder that only the Dagu user can open. Dagu copies the file
+there when a person signs in, and never logs or sends it. A step that runs without a sandbox runs as this
+user, so it can read the credential too.
 
 Steps can use the sign-in at the same time. When the CLI renews the credential for one step, the others get
-the new one. The settings and the sessions of the CLI stay in the sandbox.
+the new one. With `antigravity`, each step renews it for itself, since this CLI writes the renewed credential
+beside the kept one, which stays valid. The settings and the sessions of the CLI stay in the sandbox.
+
+Dagu removes what `antigravity` renewed when the command ends. When a named sandbox stops while the command runs,
+such as after a crash of the host, the renewed credential stays in the sandbox, also after a sign-out. It then
+counts as a sign-in that a person made there. Delete the sandbox to remove it.
 
 #### Which access a CLI uses
 
-`claude` and `codex` use the first of these that the step has:
+`antigravity`, `claude` and `codex` use the first of these that the step has:
 
 1. the model connection of the step
 2. a credential in the variables of the step
 3. the namespace sign-in
 4. what the sandbox has, such as a sign-in that a person made in a named sandbox
 
-There is one exception: `codex` prefers a sign-in in its named sandbox to the namespace sign-in.
+There is one exception: `antigravity` and `codex` prefer a sign-in in their named sandbox to the namespace sign-in.
 
 These variables count as a credential of the step, unless they are empty. A variable that only the image
 sets does not count.
 
 | CLI | Variables |
 | --- | --- |
+| `antigravity` | The key: `GEMINI_API_KEY`. Also `HOME`, because `antigravity` keeps its sign-in there, and a variable that chooses another way to sign in, `AGY_ADC_AUTH` and `AGY_LLM_GATEWAY_URL`. |
 | `claude` | The key or a token: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`. Also a variable that chooses another model provider, profile or credential folder, such as `CLAUDE_CODE_USE_BEDROCK`. |
 | `codex` | The key or a token: `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN`. Also `CODEX_HOME` and `HOME`, because `codex` keeps its sign-in in the folder that they name. |
+
+`antigravity` reads `GEMINI_API_KEY` only with the setting `modelProvider`. A step with a key passes the options
+`settings: '{"modelProvider":"gemini"}'` and `dangerously-skip-permissions: true`, since Dagu adds the second one
+only to a step without `settings`.
 
 When a CLI got the namespace sign-in and still says that it has none, the error of the step says to sign it
 in again, or to update the CLI of the image. An old version may not find the sign-in. Claude Code finds it
@@ -939,7 +952,9 @@ secret of the run does not reach the CLI, as on the host.
 These rules hold for a driven provider:
 
 - Without a built-in tool, the CLI runs in an empty folder. It sees none of the shared folders of the
-  step: not the working directory, the folders of the run or a Git repository.
+  step: not the working directory, the folders of the run or a Git repository. Each turn of a conversation with
+  `antigravity` [is an exception](114-agent-conversations.md#the-session-of-antigravity): it runs in the working
+  directory of the step and sees these folders.
 - Dagu does not look for the CLI in the shared folders. So it does not find a CLI that only the project
   has.
 - The CLI does not read the system-wide configuration of the sandbox, because it could override what the
@@ -950,6 +965,7 @@ These rules hold for a driven provider:
 
 | Provider | Folder of its system-wide configuration |
 | --- | --- |
+| `antigravity` | `/etc/antigravity` |
 | `claude` | `/etc/claude-code` |
 | `codex` | `/etc/codex` |
 | `copilot` | `/etc/github-copilot` |
@@ -1465,7 +1481,7 @@ sandbox.
 
 **Sign-in.** When a `harness.run` step failed, the details help an admin to sign its CLI in:
 
-- **`claude` or `codex` had neither a sign-in nor a key.** The details offer a
+- **`antigravity`, `claude` or `codex` had neither a sign-in nor a key.** The details offer a
   [namespace sign-in](#sign-in-for-a-namespace) for the namespace of the run, on the host where the step
   ran. When it succeeds in the terminal of the UI, the UI then opens the retry of the step, for a person
   who can retry it.
@@ -1492,8 +1508,8 @@ undo takes it back.
 
 ### Notice before a run
 
-The page of a DAG shows a notice when a `harness.run` step would run `claude` or `codex` in a sandbox
-without a model connection, a credential of its own, or a
+The page of a DAG shows a notice when a `harness.run` step would run `antigravity`, `claude` or `codex` in a
+sandbox without a model connection, a credential of its own, or a
 [namespace sign-in](#sign-in-for-a-namespace). It shows to people who can run the DAG, once for each CLI,
 and names the CLI and the host.
 

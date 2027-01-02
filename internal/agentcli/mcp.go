@@ -84,8 +84,8 @@ type MCPHarness struct {
 	// permissions, which mcp_servers and ask_user decide.
 	Refused Refusal
 	// Approve returns the arguments that let the CLI call each tool of
-	// gateway without asking.
-	Approve func(gateway Server) []string
+	// servers, the loopback MCP servers of the attempt, without asking.
+	Approve func(servers []Server) []string
 }
 
 // MCPArgConflict is the option_conflict error of option, an option that

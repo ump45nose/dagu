@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/dagucloud/dagu/v3/internal/agentcli"
 	"github.com/dagucloud/dagu/v3/internal/sandbox"
@@ -165,8 +167,8 @@ func (p *PendingSignIn) End() (bool, error) {
 	return signedIn, err
 }
 
-// keep moves the files of the credential from Dir to the folder of the
-// sign-in, when Dir holds each of them, and reports whether it did.
+// keep puts the files of the credential in Dir in place of those in the folder
+// of the sign-in, when Dir holds each of them, and reports whether it did.
 func (p *PendingSignIn) keep() (bool, error) {
 	held, err := holds(p.Dir, p.files)
 	if err != nil {
@@ -180,11 +182,79 @@ func (p *PendingSignIn) keep() (bool, error) {
 		return false, err
 	}
 	for _, name := range p.files {
-		if err := os.Rename(filepath.Join(p.Dir, name), filepath.Join(dir, name)); err != nil {
+		if err := replace(filepath.Join(p.Dir, name), dir, name); err != nil {
 			return false, fmt.Errorf("keep the sign-in of %s: %w", p.cli, err)
 		}
 	}
 	return true, nil
+}
+
+// replace puts the content of the file source in the file name, a slash path in
+// dir, in one step, so that the old file stays until the new one is there. A
+// program of a sandbox that reaches dir can put a link there at any time, which
+// replace never follows.
+func replace(source, dir, name string) error {
+	content, err := os.ReadFile(source) //nolint:gosec // The file is in a folder that no program writes any more.
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	folders, file := path.Split(name)
+	for _, folder := range strings.FieldsFunc(folders, func(r rune) bool { return r == '/' }) {
+		inner, err := openFolder(root, folder)
+		if err != nil {
+			return err
+		}
+		_ = root.Close()
+		root = inner
+	}
+	written := rand.Text()
+	out, err := root.OpenFile(written, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = out.Write(content)
+	if err = errors.Join(err, out.Close()); err == nil {
+		err = root.Rename(written, file)
+	}
+	if err != nil {
+		return errors.Join(err, root.Remove(written))
+	}
+	return nil
+}
+
+// openFolder opens the folder name in root. It makes the folder when there is
+// none, also in place of a link or a file of that name, and fails when a link
+// takes its place meanwhile.
+func openFolder(root *os.Root, name string) (*os.Root, error) {
+	if info, err := root.Lstat(name); err == nil && !info.IsDir() {
+		if err := root.Remove(name); err != nil {
+			return nil, err
+		}
+	}
+	if err := root.Mkdir(name, dirMode); err != nil && !errors.Is(err, fs.ErrExist) {
+		return nil, err
+	}
+	folder, err := root.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := folder.Stat(".")
+	if err == nil {
+		var named fs.FileInfo
+		if named, err = root.Lstat(name); err == nil && !os.SameFile(opened, named) {
+			err = fmt.Errorf("a link replaced the folder %s", name)
+		}
+	}
+	if err != nil {
+		_ = folder.Close()
+		return nil, err
+	}
+	return folder, nil
 }
 
 // DeleteSignIns deletes the folders of the agent CLIs for ns on host, with
@@ -221,18 +291,22 @@ func signInPath(host Host, ns Namespace, cli string) (string, error) {
 	return filepath.Join(host.Dir, signInsDir, folder, cli), nil
 }
 
-// holds reports whether dir holds each of files as a regular file, not as a
-// link, which a program of a sandbox can make there.
+// holds reports whether dir holds each of files as a regular file, with no
+// link on the way, which a program of a sandbox can make there.
 func holds(dir string, files []string) (bool, error) {
 	for _, name := range files {
-		info, err := os.Lstat(filepath.Join(dir, name))
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			return false, nil
-		case err != nil:
-			return false, err
-		case !info.Mode().IsRegular():
-			return false, nil
+		names := strings.Split(name, "/")
+		for i := range names {
+			info, err := os.Lstat(filepath.Join(dir, filepath.Join(names[:i+1]...)))
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				return false, nil
+			case err != nil:
+				return false, err
+			}
+			if last := i == len(names)-1; last && !info.Mode().IsRegular() || !last && !info.IsDir() {
+				return false, nil
+			}
 		}
 	}
 	return true, nil

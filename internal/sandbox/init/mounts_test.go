@@ -209,6 +209,33 @@ func TestLinks(t *testing.T) {
 	assertContent(t, link.Path, "program")
 }
 
+// TestReplacedLink checks that a file that a program put in place of a link
+// with Replaced goes away once no view uses the link, and that one that was
+// there before the link stays.
+func TestReplacedLink(t *testing.T) {
+	dir := tempDir(t)
+	s := openShares(t, filepath.Join(dir, "shares"))
+	home := filepath.Join(dir, "sandbox", "root", ".gemini")
+	link := wire.Link{Path: filepath.Join(home, "token"), Target: "/host/sign-ins/default/antigravity/token", Replaced: true}
+
+	first, second := newView(), newView()
+	require.NoError(t, s.prepare(first, nil, []wire.Link{link}))
+	require.NoError(t, os.Remove(link.Path))
+	require.NoError(t, os.WriteFile(link.Path, []byte("renewed"), 0o600))
+	require.NoError(t, s.prepare(second, nil, []wire.Link{link}))
+	s.release(first)
+	assertContent(t, link.Path, "renewed")
+	s.release(second)
+	assert.NoDirExists(t, filepath.Join(dir, "sandbox"), "the file or the folders made for the link outlived the views")
+
+	require.NoError(t, os.MkdirAll(home, 0o755))
+	require.NoError(t, os.WriteFile(link.Path, []byte("own"), 0o600))
+	own := newView()
+	require.NoError(t, s.prepare(own, nil, []wire.Link{link}))
+	s.release(own)
+	assertContent(t, link.Path, "own")
+}
+
 // TestLinkToShare checks that a command reads and writes a file of a share
 // through a link of its view, and that other commands see the link but not
 // what it leads to.

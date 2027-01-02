@@ -22,6 +22,14 @@ func TestTelemetryUsage(t *testing.T) {
 		want  ir.ModelUsage
 		ok    bool
 	}{
+		"antigravity request": {cli: "antigravity", ok: true,
+			event: TelemetryEvent{Name: "antigravity.gen_ai.usage", Attrs: map[string]string{
+				"gen_ai.response.model": "gemini-3.5-flash", "gen_ai.usage.input_tokens": "60", "gen_ai.usage.output_tokens": "13",
+				"gen_ai.usage.cache_read.input_tokens": "20", "gen_ai.usage.cache_creation.input_tokens": "5",
+			}},
+			want: ir.ModelUsage{Model: "gemini-3.5-flash", Calls: 1, InputTokens: 85, CachedInputTokens: 20, CacheWriteTokens: 5, OutputTokens: 13},
+		},
+		"antigravity tool": {cli: "antigravity", event: TelemetryEvent{Name: "antigravity.tool_call", Attrs: map[string]string{"tool_name": "read_file"}}},
 		"claude request": {cli: "claude", ok: true,
 			event: TelemetryEvent{Name: "api_request", Attrs: map[string]string{
 				"model": "claude-haiku-5-5", "input_tokens": "2", "cache_read_tokens": "12023",

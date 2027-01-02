@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 
 	"github.com/dagucloud/dagu/v3/internal/agentcli"
+	"github.com/dagucloud/dagu/v3/internal/agentturn"
 	"github.com/dagucloud/dagu/v3/internal/aigateway"
 	"github.com/dagucloud/dagu/v3/internal/cmn/cmdutil"
 	"github.com/dagucloud/dagu/v3/internal/cmn/config"
@@ -169,10 +170,16 @@ func (a *agentHarness) setAttempt(cfg providerConfig) {
 // no schema input (Spec 067, "Typed reply"), or nil. A text agent whose CLI
 // writes JSON of its own form asks for none.
 func (a *agentHarness) typedReply(cfg providerConfig, args []string) *typedReply {
-	if a.driver != nil && a.driver.Schema || a.ownJSON(cfg, args) {
+	if a.driver != nil && a.driver.Schema && !a.textSchema() || a.ownJSON(cfg, args) {
 		return nil
 	}
 	return a.reply
+}
+
+// textSchema reports whether the attempt runs a turn of a CLI that takes no
+// output_schema in a conversation.
+func (a *agentHarness) textSchema() bool {
+	return a.step.HoldsConversation() && a.cli.Conversation != nil && a.cli.Conversation.TextSchema
 }
 
 // ownJSON reports whether the current attempt, of cfg with args, runs a text
@@ -345,6 +352,9 @@ type agentAttempt struct {
 	// final answer of its CLI.
 	turn  *chatTurn
 	reply string
+	// recorded is the entry of the private folder in the journal of the agent
+	// turns, or nil.
+	recorded *agentturn.Turn
 }
 
 // listeners returns the tool bridge and the MCP gateway of at, those that it
@@ -682,6 +692,30 @@ func (a *agentHarness) closeAttempt(ctx context.Context, at *agentAttempt) {
 	}
 	at.closeGateway()
 	at.close(ctx)
+	if at.recorded != nil {
+		if err := at.recorded.End(ctx); err != nil {
+			_, _ = fmt.Fprintf(at.stepLog, "agent: the folder of the attempt stays in the journal: %v\n", err)
+		}
+	}
+}
+
+// recordFolder records the private folder of at in the journal of the agent
+// turns before a CLI that renews its sign-in there starts, so that a sweep
+// removes the folder after Dagu was killed. The turn of a conversation records
+// the folder itself.
+func (a *agentHarness) recordFolder(ctx context.Context, at *agentAttempt) error {
+	box := a.cli.Sandbox
+	if at.turn != nil || box == nil || box.SignIn == nil || !box.SignIn.ReplacesLink {
+		return nil
+	}
+	dir := at.in.ConfigDir
+	recorded, err := agentturn.NewJournal(config.GetConfig(ctx).Paths.HostDataDir()).Begin(ctx,
+		agentturn.Files{CLI: a.cli.Name, Dir: dir, AttemptDir: dir})
+	if err != nil {
+		return fmt.Errorf("agent.run: %w", err)
+	}
+	at.recorded = recorded
+	return nil
 }
 
 // execute runs the CLI of at and returns its exit code and the error of its
@@ -917,11 +951,17 @@ const sandboxRootDir = "/"
 
 // attemptWorkDir returns the working directory of the CLI (Spec 091,
 // "Working directory"): that of the step for a provider that agent.run does
-// not drive, or for a step that turns on a built-in tool, and an empty
-// folder of the attempt otherwise. A correction of a typed reply turns on no
-// built-in tool.
+// not drive, for a step that turns on a built-in tool, and for a turn of a CLI
+// that keeps the folder of the first turn, and an empty folder of the attempt
+// otherwise. A correction of a typed reply turns on no built-in tool and runs
+// no turn.
 func (a *agentHarness) attemptWorkDir(files *attemptFiles) (string, error) {
-	if run := a.step.AgentRun; a.driver == nil || a.correction == "" && run.CLI != nil && len(run.CLI.Builtin.Names()) > 0 {
+	if a.driver == nil {
+		return a.workDir, nil
+	}
+	run, conversation := a.step.AgentRun, a.cli.Conversation
+	if a.correction == "" && (run.CLI != nil && len(run.CLI.Builtin.Names()) > 0 ||
+		a.step.HoldsConversation() && conversation != nil && conversation.KeepsSetup) {
 		return a.workDir, nil
 	}
 	return files.EmptyDir()
@@ -1207,6 +1247,9 @@ func (a *agentHarness) startOnHost(ctx context.Context, at *agentAttempt, tw io.
 		return nil, err
 	}
 	if a.driver != nil && at.conn == nil {
+		if err := a.recordFolder(ctx, at); err != nil {
+			return nil, err
+		}
 		if cmd.Env, err = a.signInEnviron(ctx, at, cmd.Env); err != nil {
 			return nil, err
 		}
@@ -1228,6 +1271,11 @@ func (a *agentHarness) startOnHost(ctx context.Context, at *agentAttempt, tw io.
 		return nil, err
 	}
 	at.turn.started(process.PID())
+	if at.recorded != nil {
+		if err := at.recorded.Started(process.PID()); err != nil {
+			_, _ = fmt.Fprintf(at.stepLog, "agent: the process of the CLI was not recorded: %v\n", err)
+		}
+	}
 	return process, nil
 }
 

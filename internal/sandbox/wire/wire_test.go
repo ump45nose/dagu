@@ -25,10 +25,13 @@ func TestMessagesRoundTrip(t *testing.T) {
 	fromHost := []wire.Message{
 		wire.Start{
 			Args: []string{"sh", "-c", "echo hi"}, Env: []string{"PATH=/bin"}, Dir: "/work",
-			Shares:    []wire.Share{{Name: "1", Path: "/work"}},
-			Exclude:   []string{"node_modules"},
-			Hidden:    []string{"/etc/claude-code"},
-			Links:     []wire.Link{{Path: "/root/.codex/auth.json", Target: "/data/sign-ins/default/codex/auth.json"}},
+			Shares:  []wire.Share{{Name: "1", Path: "/work"}},
+			Exclude: []string{"node_modules"},
+			Hidden:  []string{"/etc/claude-code"},
+			Links: []wire.Link{
+				{Path: "/root/.codex/auth.json", Target: "/data/sign-ins/default/codex/auth.json"},
+				{Path: "/root/.agy/token", Target: "/data/sign-ins/default/agy/token", Replaced: true},
+			},
 			Services:  []int{1, 65535},
 			Terminal:  &wire.TerminalSize{Rows: 24, Cols: 80},
 			GitConfig: "[user]\n\tname = \"Ann\"\n",

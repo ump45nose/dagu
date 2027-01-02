@@ -8,7 +8,7 @@ Use `action: harness.run` to invoke external coding agents from DAG steps. Dagu 
 |----------|--------|------------|---------------------|
 | `aider` | `aider` | `aider --message "<prompt>" [flags]` | Folded into the prompt |
 | `amp` | `amp` | `amp -x "<prompt>" [flags]` | Piped to stdin |
-| `antigravity` | `agy` | `agy -p "<prompt>" [flags]` | Folded into the prompt |
+| `antigravity` | `agy` | `agy [flags]`, with the prompt on stdin | Folded into the prompt |
 | `claude` | `claude` | `claude -p [flags]`, with the prompt on stdin | Folded into the prompt |
 | `cline` | `cline` | `cline " " [flags]`, with the prompt on stdin | Folded into the prompt |
 | `codex` | `codex` | `codex exec "<prompt>" [flags]` | Piped to stdin |
@@ -84,7 +84,7 @@ The managed server is a shared service-identity boundary for trusted workflows. 
 
 ### Chat Steps
 
-In `harness.run`, `with.chat: true`, `with.ask_user: true`, and `with.conversation` work on `provider: claude`, and on `provider: kimi` with a model connection (`codex` holds a conversation only in `agent.run`). Dagu keeps the session with the root run and passes `--session-id` on the first turn and `--resume` on later ones of `claude`, and `--session` on later ones of `kimi`. A chat, ask_user, or conversation step refuses `session`, `fallback`, a container, a session option such as `--resume`, `--continue`, `--session-id`, `--fork-session`, `--no-session-persistence`, or `--worktree`, a short option in `args`, an option value that starts with `-`, and `--input-format` other than `text`. See the chat steps section of `references/steptypes.md`.
+In `harness.run`, `with.chat: true`, `with.ask_user: true`, and `with.conversation` work on `provider: claude`, and on `provider: antigravity` and `provider: kimi` with a model connection (`codex` holds a conversation only in `agent.run`). Dagu keeps the session with the root run and passes `--session-id` on the first turn and `--resume` on later ones of `claude`, `--session` on later ones of `kimi`, and `--conversation` on later ones of `antigravity`. A chat, ask_user, or conversation step refuses `session`, `fallback`, a container, a session option such as `--resume`, `--continue`, `--session-id`, `--fork-session`, `--no-session-persistence`, or `--worktree`, a short option in `args`, an option value that starts with `-`, and `--input-format` other than `text`. See the chat steps section of `references/steptypes.md`.
 
 ## How `with` Works
 
@@ -307,7 +307,7 @@ Dagu can keep the key that the vendor of a CLI issues for use without a person, 
 
 ## MCP Servers
 
-`with.mcp_servers` gives a `claude` step, a `kimi` step on a model connection, or a step of a local ACP agent (`protocol: acp`, stdio, advertising HTTP MCP support), the MCP servers of `mcp` connections, or of inline entries with `name` and `url`, through Dagu's MCP gateway, in a local run, and for `claude` and `kimi` also on a worker (a local ACP agent runs only locally). The visual editor does not edit it on `harness.run`; set it in YAML:
+`with.mcp_servers` gives a `claude` step, an `antigravity` or `kimi` step on a model connection, or a step of a local ACP agent (`protocol: acp`, stdio, advertising HTTP MCP support), the MCP servers of `mcp` connections, or of inline entries with `name` and `url`, through Dagu's MCP gateway, in a local run, and for `antigravity`, `claude`, and `kimi` also on a worker (a local ACP agent runs only locally). The visual editor does not edit it on `harness.run`; set it in YAML:
 
 ```yaml
 steps:
@@ -324,10 +324,10 @@ steps:
           unattended: [search, read_page]
 ```
 
-- Declare it on the step, not in `harness:` defaults or in `fallback`. Every attempt, `fallback` entries included, must be `claude`, `kimi` on a model connection, or a local ACP agent (`protocol: acp`, stdio), outside a container.
+- Declare it on the step, not in `harness:` defaults or in `fallback`. Every attempt, `fallback` entries included, must be `claude`, `antigravity` or `kimi` on a model connection, or a local ACP agent (`protocol: acp`, stdio), outside a container.
 - List in `unattended` each tool the agent should call; the gateway refuses any other tool.
 - An inline entry's `url` and headers cannot refer to a secret on `harness.run` or `agent.run`, since the CLI would hold it; `dagu validate` refuses it. Use an `mcp` connection for a server that needs a key. See `references/steptypes.md` for inline entries.
-- Do not also set the CLI's own MCP or permission flags, such as `mcp_config`, `strict_mcp_config`, `allowed_tools`, or `disallowed_tools` of `claude`, or `agent` of `kimi`.
+- Do not also set the CLI's own MCP or permission flags, such as `mcp_config`, `strict_mcp_config`, `allowed_tools`, or `disallowed_tools` of `claude`, or `agent` of `antigravity` and `kimi`.
 
 ## Agent Skills
 
@@ -655,7 +655,7 @@ steps:
     timeout_sec: 300
 ```
 
-Without `--dangerously-skip-permissions`, `agy` denies each tool that needs an approval, such as many shell commands, and the step can still succeed. Without a sign-in, it waits one minute for one, then the step fails.
+Without `--dangerously-skip-permissions`, `agy` denies each tool that needs an approval, such as many shell commands, and the step can still succeed. Without a sign-in, it waits one minute for one, then the step fails. A prompt over 190,000 bytes fails the attempt: put the text in a file, and name the file in the prompt. `mcp_servers`, `chat`, `ask_user`, and `conversation` need a model connection, and each step of a conversation the same `working_dir`. No `agent.run` step can continue a conversation that `harness.run` began. The model ID of a connection cannot hold a `/` or `:`. On a model connection, `agy` reads nothing of `~/.gemini`, but still the instructions, skills, agents, hooks, and MCP servers of the project.
 
 ### Grok Build
 
@@ -697,4 +697,4 @@ steps:
 7. **Exit codes** — `0` means success. Provider process or container failures keep the provider's exit code when available; setup and internal errors use `1`; timeouts use `124`. Explicit ACP Stop uses the signal exit code (normally `143`, or `137` when forced).
 8. **Failure output** — Recent stderr is included in the error message on failure. When failed stdout exists, Dagu also includes a recent stdout tail and writes that tail to stderr.
 9. **Fallback behavior** — If the primary harness config fails and the context is still active, fallback entries are tried in order. Failed-attempt stdout is not emitted to step stdout; its recent tail may be written to stderr and included in failure diagnostics. Stderr from failed attempts remains visible in logs.
-10. **Live progress** — While `claude` or `kimi` runs on the host or in a sandbox, the step's stderr shows its messages, tool calls, and repeated model requests as they happen, such as `[Bash] npm test`; stdout gets only the reply, when the agent ends. `claude` also shows failed calls and the work of subagents. `kimi` can report several calls together, once the first of them ends. For this Dagu passes `--output-format stream-json`, with `--verbose` for `claude`, and turns the events back into text. A step that sets `output-format` itself, as a key or in `args`, keeps it and has no such lines. `codex` writes its own progress to stderr. In `agent.run`, `claude`, `codex`, and `kimi` show these lines, and no argument turns them off. The web UI shows stderr of a step as long as its stdout is empty.
+10. **Live progress** — While `antigravity`, `claude`, or `kimi` runs on the host or in a sandbox, the step's stderr shows its messages, tool calls, and repeated model requests as they happen, such as `[Bash] npm test`; stdout gets only the reply, when the agent ends, and with `antigravity` every message of the agent. `antigravity` and `claude` also show failed calls, and `claude` the work of subagents. `kimi` can report several calls together, once the first of them ends. For this Dagu passes `--output-format stream-json`, with `--verbose` for `claude`, and turns the events back into text. A step that sets `output-format` itself, as a key or in `args`, keeps it and has no such lines. `codex` writes its own progress to stderr. In `agent.run`, `antigravity`, `claude`, `codex`, and `kimi` show these lines, and no argument turns them off. The web UI shows stderr of a step as long as its stdout is empty.

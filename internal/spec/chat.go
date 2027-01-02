@@ -177,7 +177,12 @@ func validateChatSteps(dag *ir.DAG) ir.ErrorList {
 				}
 			}
 		}
-		if step.AgentRun != nil {
+		if run := step.AgentRun; run != nil {
+			if adapter.CheckTools != nil && run.CLI != nil {
+				if err := adapter.CheckTools(run.CLI.Builtin); err != nil {
+					add("with.tools.builtin", err)
+				}
+			}
 			// agent.run builds every option of the CLI itself.
 			return
 		}

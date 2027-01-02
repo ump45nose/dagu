@@ -3,6 +3,9 @@ sandbox: { image: mirror.gcr.io/library/node:26 }
 harnesses:
   reviewer: { binary: claude, prefix_args: [--print] }
 steps:
+  - id: antigravity
+    action: harness.run
+    with: { provider: antigravity, prompt: unused, args: [--version] }
   - id: claude
     action: harness.run
     with: { provider: claude, prompt: unused, args: [--version] }

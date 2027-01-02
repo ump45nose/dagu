@@ -156,43 +156,14 @@ var claudeStdinPrompt = Prompt{Mode: ir.HarnessPromptModeStdin, Flag: "-p"}
 // prompt, so the prompt follows -p and the script of the step is the stdin,
 // as the messages.
 func claudePrompt(inv Invocation, a Attempt) Prompt {
-	option := claudeInputOption(inv.Flags(a.Options))
+	option := notTextOption(inv.Flags(a.Options))
 	if option == "" {
 		return claudeStdinPrompt
 	}
 	return Prompt{Mode: ir.HarnessPromptModeFlag, Flag: "-p", NotText: option}
 }
 
-// claudeInputOption returns the option among flags, the arguments of the
-// options of an attempt, whose last value sets --input-format to other than
-// text, or "".
-func claudeInputOption(flags []string) string {
-	var option, format string
-	for i, arg := range flags {
-		name, ok := argOption(arg)
-		if !ok || isShortOption(name) || optionKey(name) != claudeInputFormatOption {
-			continue
-		}
-		option, format = name, ""
-		if _, value, joined := strings.Cut(arg, "="); joined {
-			format = value
-		} else if i+1 < len(flags) {
-			format = flags[i+1]
-		}
-	}
-	if option == "" || format == claudeTextInput {
-		return ""
-	}
-	return option
-}
-
 const (
-	// claudeInputFormatOption is the option that sets the format of the
-	// stdin of claude -p, as optionKey names it.
-	claudeInputFormatOption = "inputformat"
-	// claudeTextInput is the input format in which claude reads its stdin
-	// as the text of the prompt.
-	claudeTextInput = "text"
 	// claudeConfigDirEnv names the config directory of Claude Code, which
 	// holds its settings, its login, and its state.
 	claudeConfigDirEnv = "CLAUDE_CONFIG_DIR"
@@ -367,15 +338,17 @@ func claudeMCPConfig(servers []Server, files Files) (Delivery, error) {
 	return Delivery{Args: []string{"--strict-mcp-config", "--mcp-config", path}}, nil
 }
 
-// claudeApprove returns the allow rule of each tool of gateway, with the
-// flag that takes them, or nil when it offers none.
-func claudeApprove(gateway Server) []string {
-	if len(gateway.Tools) == 0 {
-		return nil
-	}
+// claudeApprove returns the allow rule of each tool of servers, with the
+// flag that takes them, or nil when they offer none.
+func claudeApprove(servers []Server) []string {
 	args := []string{"--allowedTools"}
-	for _, name := range gateway.Tools {
-		args = append(args, mcpToolPrefix(gateway.Name)+name)
+	for _, server := range servers {
+		for _, name := range server.Tools {
+			args = append(args, mcpToolPrefix(server.Name)+name)
+		}
+	}
+	if len(args) == 1 {
+		return nil
 	}
 	return args
 }

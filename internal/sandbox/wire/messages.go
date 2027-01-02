@@ -144,8 +144,9 @@ type Start struct {
 	// command runs. Init makes each where nothing is, with the folders on
 	// the way to it, and removes it once no command needs it. It takes a
 	// link to the same target that is there as its own, and leaves
-	// anything else there as it is. A link in a share or a hidden folder
-	// fails the start.
+	// anything else there as it is, but for a file that took the place of a
+	// link with Replaced. A link in a share or a hidden folder fails the
+	// start.
 	Links []Link
 	// Services are the ports of 127.0.0.1 of the host at which Dagu serves
 	// the command. Init listens at the same ports of 127.0.0.1 in the sandbox
@@ -240,6 +241,9 @@ type Share struct {
 type Link struct {
 	Path   string
 	Target string
+	// Replaced tells that the command can put a file in place of the link,
+	// which init then removes as it removes the link.
+	Replaced bool
 }
 
 // systemPaths are the paths of the sandbox at and below which a share would
@@ -680,6 +684,11 @@ func appendLinks(p []byte, links []Link) []byte {
 	p = binary.BigEndian.AppendUint32(p, uint32(len(links))) //nolint:gosec // maxStart bounds the payload.
 	for _, link := range links {
 		p = appendString(appendString(p, link.Path), link.Target)
+		if link.Replaced {
+			p = append(p, 1)
+		} else {
+			p = append(p, 0)
+		}
 	}
 	return p
 }
@@ -759,14 +768,18 @@ func (f *fields) shares() []Share {
 
 // links reads a list of links. An empty list is nil.
 func (f *fields) links() []Link {
-	// A link takes at least the lengths of its path and its target.
-	n := f.length(8)
+	// A link takes at least the lengths of its path and its target, and a
+	// byte.
+	n := f.length(9)
 	if n == 0 {
 		return nil
 	}
 	links := make([]Link, n)
 	for i := range links {
 		links[i] = Link{Path: f.string(), Target: f.string()}
+		if replaced := f.take(1); replaced != nil {
+			links[i].Replaced = replaced[0] != 0
+		}
 	}
 	return links
 }

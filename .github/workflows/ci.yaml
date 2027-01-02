@@ -216,10 +216,18 @@ jobs:
 
           # A pull request tests on Windows only the changed packages that
           # have files for some systems alone: a file named for Windows or
-          # Linux, or one whose build constraint names a system.
+          # Linux, or one whose build constraint names a system. It leaves out
+          # a package whose files are all for Linux alone, since go fails on
+          # Windows when a command names it.
           windows_packages=""
           while IFS= read -r dir; do
             [[ -n "${dir}" && -d "${dir}" ]] || continue
+            linux_only=true
+            for file in "${dir}"/*.go; do
+              [[ "${file}" == *_linux.go || "${file}" == *_linux_test.go ]] ||
+                grep -qx '//go:build linux' "${file}" || linux_only=false
+            done
+            [[ "${linux_only}" == "false" ]] || continue
             if compgen -G "${dir}/*_windows.go" > /dev/null ||
               compgen -G "${dir}/*_linux.go" > /dev/null ||
               grep -qE '^//go:build .*(windows|linux|unix)' "${dir}"/*.go 2> /dev/null; then

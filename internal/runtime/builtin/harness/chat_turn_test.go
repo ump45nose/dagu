@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -445,6 +446,112 @@ func TestAgentChatCodex(t *testing.T) {
 	assert.Equal(t, "turn 1\nturn 2\n", store.file(rollout))
 }
 
+// antigravityTurn runs a turn of step, a step of antigravity in dir, whose CLI
+// makes the database of conversation id with text in the first turn, appends
+// text to it in a later one, and answers with reply. A tool of the agent writes
+// another setup beside the database. antigravityTurn returns the run.
+func antigravityTurn(t *testing.T, store *memoryConversations, step ir.Step, dir, id, text, reply string) *cliRun {
+	t.Helper()
+	step.Dir = dir
+	run := chatRun(t, store, "antigravity", step, nil)
+	env, done := run.start(t, run.ctx)
+	folder := placement(t, run, "antigravity", env).Dir
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "dagu-setup.json"), []byte("{}"), 0o600))
+	path := filepath.Join(folder, id+".db")
+	if store.file(id+".db") == "" {
+		require.NoFileExists(t, path)
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+	}
+	appendFile(t, path, text)
+	run.finish(t, `{"event":"init","init":{"cwd":"/work"}}
+{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":`+strconv.Quote(reply+"\n")+`}}
+{"event":"result","result":{"status":"SUCCESS","response":`+strconv.Quote(reply+"\n")+`}}`, "0")
+	require.NoError(t, <-done)
+	assert.NoDirExists(t, env["AGY_GEMINI_DIR"])
+	return run
+}
+
+// antigravity runs the commands of a conversation in the folder of its first
+// turn. So Dagu keeps that folder with the conversation, and a later turn with
+// the tool shell fails in another one before the CLI starts. The CLI cannot change
+// what Dagu keeps.
+func TestAgentChatAntigravity(t *testing.T) {
+	t.Parallel()
+	store := &memoryConversations{}
+	const id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+	connected := ir.AgentRun{Connection: "anthropic-main", Model: "gemini-3-pro-preview", Prompt: "Plan the release."}
+	step := agentRunStepOf("antigravity", connected)
+	connected.CLI = &ir.AgentCLIConfig{Builtin: &ir.BuiltinTools{Shell: &ir.BuiltinShell{Allow: []string{"make"}}}}
+	shell := agentRunStepOf("antigravity", connected)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(dir, link))
+
+	setup := `{"workDir":"` + dir + `","harnessRun":false}`
+	first := antigravityTurn(t, store, step, link, id, "turn 1", "Planned.")
+	assert.NotContains(t, argsOf(t, first), "--conversation")
+	assert.Equal(t, setup, store.file("dagu-setup.json"))
+
+	second := antigravityTurn(t, store, shell, dir, id, ", turn 2", "Ran.")
+	assert.Equal(t, id, argAfter(argsOf(t, second), "--conversation"))
+	antigravityTurn(t, store, step, t.TempDir(), id, ", turn 3", "Done.")
+	assert.Equal(t, "turn 1, turn 2, turn 3", store.file(id+".db"))
+	assert.Equal(t, setup, store.file("dagu-setup.json"))
+	assert.Equal(t, "Done.", keptTurns(t, store)[2].Reply)
+
+	shell.Dir = t.TempDir()
+	moved := chatRun(t, store, "antigravity", shell, nil)
+	require.ErrorContains(t, moved.exec.Run(moved.ctx), "set the same working_dir for each step of the conversation")
+	assert.NoFileExists(t, filepath.Join(moved.out, "args"), "the CLI started")
+	assert.Len(t, keptTurns(t, store), 3)
+}
+
+// In harness.run, antigravity always has its shell tool, so each turn runs in
+// the folder of the first one. No turn of agent.run can follow, since the CLI
+// would keep every tool of its own.
+func TestHarnessChatAntigravity(t *testing.T) {
+	t.Parallel()
+	store := &memoryConversations{}
+	const id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+	step := ir.Step{
+		Name: "review", Commands: []ir.CommandEntry{{Command: "Review."}},
+		ExecutorConfig: ir.ExecutorConfig{Type: "harness", Config: map[string]any{"provider": "antigravity", "connection": "anthropic-main"}},
+	}
+	dir := t.TempDir()
+	first := antigravityTurn(t, store, step, dir, id, "turn 1", "Planned.")
+	assert.NotContains(t, argsOf(t, first), "--conversation")
+	second := antigravityTurn(t, store, step, dir, id, ", turn 2", "Done.")
+	assert.Equal(t, id, argAfter(argsOf(t, second), "--conversation"))
+	assert.Equal(t, "Done.\n", second.stdout.String())
+	assert.Equal(t, "turn 1, turn 2", store.file(id+".db"))
+	assert.Equal(t, "Done.\n", keptTurns(t, store)[1].Reply)
+
+	moved, agent := step, agentRunStepOf("antigravity", ir.AgentRun{Connection: "anthropic-main", Model: "gemini-3-pro-preview", Prompt: "Plan."})
+	moved.Dir, agent.Dir = t.TempDir(), dir
+	for want, step := range map[string]ir.Step{
+		"set the same working_dir for each step of the conversation": moved,
+		"so no agent.run step can continue it; use harness.run":      agent,
+	} {
+		run := chatRun(t, store, "antigravity", step, nil)
+		require.ErrorContains(t, run.exec.Run(run.ctx), want)
+		assert.NoFileExists(t, filepath.Join(run.out, "args"), "the CLI started")
+	}
+}
+
+// A typed reply of a turn of antigravity comes from the last message of the
+// turn, since the typed result of an earlier turn can show again in its
+// stream.
+func TestAgentChatAntigravityTypedReply(t *testing.T) {
+	t.Parallel()
+	step := agentRunStepOf("antigravity", ir.AgentRun{Connection: "anthropic-main", Model: "gemini-3-pro-preview", Prompt: "Count."})
+	step.OutputSchema = map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}, "required": []any{"n"}}
+	run := antigravityTurn(t, &memoryConversations{}, step, t.TempDir(), "0199a213-81c0-7800-8aa1-bbab2a035a53", "turn", `{"n":4}`)
+	assert.Equal(t, `{"n":4}`+"\n", run.stdout.String())
+	assert.Contains(t, run.file(t, "stdin"), `"required":["n"]`)
+	assert.NotContains(t, argsOf(t, run), "--json-schema")
+}
+
 // A harness.run chat step runs its turn with the arguments of the adapter
 // after its own, and leaves neither a file of the conversation, the session
 // state, nor a folder that it made in the user's config directory of the
@@ -790,7 +897,8 @@ func TestChatTurnExit(t *testing.T) {
 
 // The sandbox finds the conversation and the state of a session where claude
 // looks for them, also in the folder of an attempt on a model connection. The
-// files are in a folder of this host that the sandbox does not see otherwise.
+// files are in a folder of this host that the sandbox does not see otherwise,
+// and the journal names both folders.
 func TestPlaceInSandbox(t *testing.T) {
 	if goruntime.GOOS == "windows" {
 		t.Skip("sandboxes do not run on Windows")
@@ -807,8 +915,8 @@ func TestPlaceInSandbox(t *testing.T) {
 
 	for _, tc := range []struct{ name, env, config string }{
 		{name: "OwnSignIn", env: "HOME=/root", config: "/root/.claude"},
-		{name: "Connection", env: "CLAUDE_CONFIG_DIR=" + home, config: home},
 		{name: "Relative", env: "CLAUDE_CONFIG_DIR=conf", config: "/repo/conf"},
+		{name: "Connection", env: "CLAUDE_CONFIG_DIR=" + home, config: home},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &memoryConversations{name: "main", files: map[string][]byte{id + ".jsonl": []byte("earlier\n")}}
@@ -831,6 +939,9 @@ func TestPlaceInSandbox(t *testing.T) {
 			assert.Equal(t, "earlier\n", string(data))
 			assert.Contains(t, sources, filepath.Join(tc.config, "session-env", id))
 			require.NoError(t, turn.placed.End(ctx))
+			assert.NoDirExists(t, project)
+			_, err = os.Stat(home)
+			assert.Equal(t, tc.config == home, errors.Is(err, fs.ErrNotExist), "the folder of the attempt goes with a turn that uses it")
 		})
 	}
 }
