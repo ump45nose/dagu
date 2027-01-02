@@ -53,7 +53,9 @@ export function NamespaceLinkSync(): null {
   const handled = React.useRef('');
 
   React.useEffect(() => {
-    if (!linked) {
+    // Nobody can select a namespace that is being deleted. The page of its
+    // sandbox shows it beside the selection.
+    if (!linked || match?.state === NamespaceState.deleting) {
       handled.current = '';
       return;
     }
@@ -63,9 +65,8 @@ export function NamespaceLinkSync(): null {
     }
     handled.current = linked;
     if (match) {
-      // Selecting keeps the namespace for the next visit too. Nobody can
-      // select one that is being deleted.
-      if (match.state !== NamespaceState.deleting) selectNamespace(match.name);
+      // Selecting keeps the namespace for the next visit too.
+      selectNamespace(match.name);
       return;
     }
     showToast(t('common.namespaceNotFound', { namespace: linked }), {

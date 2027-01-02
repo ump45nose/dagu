@@ -210,6 +210,41 @@ describe('NamespaceLinkSync', () => {
     await waitFor(() => expect(location()).toBe('/dags/etl?namespace=default'));
   });
 
+  // Only the page of a sandbox shows a namespace that is being deleted.
+  it('reports a namespace being deleted once its sandbox is left', () => {
+    const selectNamespace = vi.fn();
+    const value: NamespaceContextValue = {
+      namespaces: [DEFAULT],
+      deletingNamespaces: [{ ...INFRA, state: NamespaceState.deleting }],
+      loaded: true,
+      error: null,
+      namespace: 'default',
+      selectNamespace,
+      refresh: vi.fn(),
+    };
+    function Page(): React.ReactElement {
+      const navigate = useNavigate();
+      return (
+        <NamespaceContext.Provider value={value}>
+          <NamespaceLinkSync />
+          <button onClick={() => navigate('/sandboxes?namespace=infra')}>
+            Open the list
+          </button>
+        </NamespaceContext.Provider>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/sandboxes/dev?namespace=infra']}>
+        <Page />
+      </MemoryRouter>
+    );
+    expect(showToast).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button'));
+    expect(showToast).toHaveBeenCalledOnce();
+    expect(selectNamespace).not.toHaveBeenCalled();
+  });
+
   it('leaves the address of a list page as it is', () => {
     renderLink('/dags?view=all&labels=nightly');
     expect(location()).toBe('/dags?view=all&labels=nightly');

@@ -62,9 +62,9 @@ export function useSandboxNamespaces(): Namespace[] {
 
 /**
  * The namespace that a link to the page at pathname names, or undefined when
- * the page cannot show it. The requests of the page of a sandbox name the
- * namespace, so it also shows one that is being deleted. Every other page
- * shows the selected namespace.
+ * the page cannot show it. The page of a sandbox finds it by the namespace in
+ * its address, and also shows one of a namespace being deleted. Every other
+ * page shows the selected namespace.
  */
 export function useLinkedNamespace(
   pathname: string,

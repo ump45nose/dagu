@@ -822,6 +822,8 @@ describe('SandboxPage', () => {
     }
   );
 
+  // The role in that namespace decides the actions, not the one in the
+  // selected namespace.
   it('opens a sandbox while its namespace is being deleted without selecting it', async () => {
     session.role = UserRole.viewer;
     const { client } = answer([
@@ -836,7 +838,10 @@ describe('SandboxPage', () => {
       { local: ['default', 'research'] },
       { params: { query: { remoteNode: 'local' } } }
     );
-    listing.data!.namespaces[1]!.state = NamespaceState.deleting;
+    const [selected, deleting] = listing.data!.namespaces;
+    selected!.role = UserRole.viewer;
+    deleting!.role = UserRole.operator;
+    deleting!.state = NamespaceState.deleting;
     client.GET.mockResolvedValueOnce(listing);
     client.POST.mockResolvedValue({ response: { status: 204 } });
     renderApp('/sandboxes/dev?remoteNode=local&namespace=research');
@@ -844,7 +849,7 @@ describe('SandboxPage', () => {
     expect(await screen.findByText('img-research')).toBeVisible();
     expect(screen.queryByText('img-default')).toBeNull();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
     expect(showToast).not.toHaveBeenCalled();
     expect(localStorage.getItem('dagu-selected-namespace')).not.toBe(
       'research'
