@@ -273,7 +273,7 @@ describe('SandboxesPage', () => {
     const row = screen.getByText('dev').closest('tr') as HTMLElement;
     expect(within(row).getByRole('link', { name: 'dev' })).toHaveAttribute(
       'href',
-      '/sandboxes/dev?remoteNode=local'
+      '/sandboxes/dev?remoteNode=local&namespace=default'
     );
     expect(within(row).getByText('Running')).toBeVisible();
     expect(within(row).getByText('ubuntu:24.04')).toBeVisible();
@@ -789,14 +789,16 @@ describe('SandboxesPage', () => {
     const deletedNamespaceId = '0b6d1a3e-5c1f-4e7a-9d0b-2f8c1e6a7b3d';
     answer([
       sandbox('dev'),
+      sandbox('dev', { namespace: 'payments' }),
       sandbox('build', { namespace: 'team' }),
       sandbox('dev', { namespace: 'team', deletedNamespaceId }),
     ]);
     renderPage('edge-1');
 
     expect(addressesIn(ownTable())).toEqual([
-      '/sandboxes/dev?remoteNode=edge-1',
-      '/sandboxes/build?remoteNode=edge-1',
+      '/sandboxes/dev?remoteNode=edge-1&namespace=default',
+      '/sandboxes/dev?remoteNode=edge-1&namespace=payments',
+      '/sandboxes/build?remoteNode=edge-1&namespace=team',
     ]);
     expect(addressesIn(otherSandboxes()!)).toEqual([
       `/sandboxes/dev?remoteNode=edge-1&deletedNamespace=${deletedNamespaceId}`,
@@ -1021,12 +1023,12 @@ describe('SandboxesPage', () => {
     within(server!).getByText('This server');
     expect(within(server!).getByRole('link', { name: 'dev' })).toHaveAttribute(
       'href',
-      '/sandboxes/dev?remoteNode=local'
+      '/sandboxes/dev?remoteNode=local&namespace=default'
     );
     within(gpu!).getByText('gpu-1@100');
     expect(within(gpu!).getByRole('link', { name: 'train' })).toHaveAttribute(
       'href',
-      '/sandboxes/train?remoteNode=local&host=gpu-1'
+      '/sandboxes/train?remoteNode=local&host=gpu-1&namespace=default'
     );
     expect(within(slow!).getByRole('alert')).toHaveTextContent(
       'slow-1 did not answer in time.'

@@ -108,17 +108,16 @@ export default function SandboxPage(): React.ReactElement {
   const [searchParams] = useSearchParams();
   const remoteNode = useScopedRemoteNode();
   const { namespace: selected } = useNamespaces();
-  const namespacesListed = selected !== '';
   const host = searchParams.get(SANDBOX_HOST_PARAM) ?? '';
   const deletedNamespaceId = searchParams.get(DELETED_NAMESPACE_PARAM) ?? '';
   const hostNamespaceId = deletedNamespaceId
     ? ''
     : (searchParams.get(HOST_NAMESPACE_PARAM) ?? '');
   const linked = linkedNamespace(searchParams)?.trim() ?? '';
+  // The address names the namespace also on a node that lists none, where
+  // two of them can have a sandbox of this name.
   const namespace =
-    namespacesListed && !deletedNamespaceId && !hostNamespaceId
-      ? linked || selected
-      : '';
+    deletedNamespaceId || hostNamespaceId ? '' : linked || selected;
   // A terminal and its session belong to one sandbox of one host: the page
   // of another starts afresh.
   return (

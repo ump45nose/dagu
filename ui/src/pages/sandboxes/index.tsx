@@ -680,9 +680,7 @@ function SandboxRow({
             aria-hidden="true"
           />
           <Link
-            to={sandboxPath(
-              targetOf(sandbox, remoteNode, host, namespacesListed)
-            )}
+            to={sandboxPath(targetOf(sandbox, remoteNode, host))}
             className="break-words font-mono font-medium text-primary hover:underline"
           >
             {sandbox.name}

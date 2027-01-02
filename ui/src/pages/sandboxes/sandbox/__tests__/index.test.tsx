@@ -867,7 +867,9 @@ describe('SandboxPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Pick edge-2' }));
 
-    expect(await screen.findByText('dagu sandbox shell dev')).toBeVisible();
+    expect(
+      await screen.findByText('dagu sandbox shell --namespace default dev')
+    ).toBeVisible();
     expect(listedNode()).toBe('edge-2');
     expect(screen.getByRole('status', { name: 'address' })).toHaveTextContent(
       /^\/sandboxes\/dev\?namespace=default$/
@@ -885,6 +887,46 @@ describe('SandboxPage', () => {
     expect(listedNode()).toBe('edge-9');
     expect(screen.getByRole('status', { name: 'node' })).toHaveTextContent(
       'local'
+    );
+  });
+
+  // The node edge-1 lists no namespaces for the person, yet it names that of
+  // each sandbox.
+  it('opens and deletes the one of two sandboxes of the same name that was clicked', async () => {
+    const { client } = answer(
+      [
+        sandbox('dev', { namespace: 'payments', image: 'payments:1' }),
+        sandbox('dev', { namespace: 'research', image: 'research:1' }),
+      ],
+      { node: 'edge-1' }
+    );
+    client.DELETE.mockResolvedValue({ response: { status: 204 } });
+    renderApp('/sandboxes?remoteNode=edge-1');
+    await waitFor(() =>
+      expect(screen.getAllByRole('link', { name: 'dev' })).toHaveLength(2)
+    );
+    await userEvent.click(screen.getAllByRole('link', { name: 'dev' })[1]!);
+
+    expect(await screen.findByText('research:1')).toBeVisible();
+    expect(screen.queryByText('payments:1')).toBeNull();
+    expect(
+      screen.getByText('dagu sandbox shell --namespace research dev')
+    ).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await userEvent.click(
+      within(
+        screen.getByRole('dialog', { name: 'Delete sandbox dev' })
+      ).getByRole('button', { name: 'Delete' })
+    );
+    expect(client.DELETE).toHaveBeenCalledWith(
+      '/sandboxes/{namespace}/{name}',
+      {
+        params: {
+          path: { namespace: 'research', name: 'dev' },
+          query: { remoteNode: 'edge-1' },
+        },
+      }
     );
   });
 

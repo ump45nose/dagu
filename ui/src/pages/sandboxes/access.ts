@@ -59,8 +59,8 @@ export type ShellAccess = null | 'open' | TerminalBlock;
 /**
  * Returns the access to a shell in the sandboxes of namespace on
  * remoteNode, also in one that does not exist yet, which the shell makes.
- * namespace is empty on a node that lists none, and for a namespace that no
- * longer exists, where no shell opens.
+ * namespace is empty for one that no longer exists, where no shell opens,
+ * and can be empty on a node that lists none.
  */
 export function useShellAccess(
   remoteNode: string,

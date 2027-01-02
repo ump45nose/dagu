@@ -39,7 +39,10 @@ export type SandboxTarget = {
   /** The ID of the host of a worker that has it; empty for the server's. */
   host: string;
   name: string;
-  /** The namespace that exists; empty on a node that lists none. */
+  /**
+   * The namespace that exists; empty on a node that lists none when the
+   * address names none either.
+   */
   namespace: string;
   /** The ID of the namespace when it no longer exists; empty otherwise. */
   deletedNamespaceId: string;
@@ -133,19 +136,19 @@ export function useSandboxes(
 
 /**
  * The target of the page of sandbox, as the list of the sandboxes of host
- * on remoteNode names it.
+ * on remoteNode names it. The list names the namespace of each sandbox also
+ * on a node that lists no namespaces for the user.
  */
 export function targetOf(
   sandbox: Sandbox,
   remoteNode: string,
-  host: string,
-  namespacesListed: boolean
+  host: string
 ): SandboxTarget {
   return {
     remoteNode,
     host,
     name: sandbox.name,
-    namespace: namespacesListed ? sandbox.namespace : '',
+    namespace: sandbox.namespace,
     deletedNamespaceId: sandbox.deletedNamespaceId ?? '',
     hostNamespaceId: sandbox.hostNamespaceId ?? '',
   };
