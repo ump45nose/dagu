@@ -89,6 +89,12 @@ describe('translations', () => {
     expect(translateStatic('ja', 'No runs found')).toBe('実行が見つかりません');
   });
 
+  // The pages of calendars and of sandboxes share this label.
+  it('names no calendar or DAG in the label Used by', () => {
+    expect(translateStatic('zh-CN', 'Used by')).toBe('使用者');
+    expect(translateStatic('ja', 'Used by')).toBe('使用元');
+  });
+
   it('interpolates complete static messages', () => {
     expect(
       translateStatic('zh-CN', 'No runs on {date}', { date: '2026-09-02' })

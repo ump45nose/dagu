@@ -3440,7 +3440,7 @@ export const baseChinese = {
   'This calendar is built in: Monday to Friday, with no holidays. It cannot be changed. Create a calendar file to list holidays.':
     '这是内置日历：周一至周五，没有假日，无法更改。要列出假日，请创建日历文件。',
   'Use letters, digits, - and _ only.': '只能使用字母、数字、- 和 _。',
-  'Used by': '使用此日历的 DAG',
+  'Used by': '使用者',
   'after {through}, when the holidays end': '在假日截止日 {through} 之后',
   'business day': '工作日',
   holiday: '假日',

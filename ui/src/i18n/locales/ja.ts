@@ -3564,7 +3564,7 @@ export const baseJapanese = {
   'This calendar is built in: Monday to Friday, with no holidays. It cannot be changed. Create a calendar file to list holidays.':
     '組み込みのカレンダーです。月曜から金曜で休日はなく、変更できません。休日を登録するにはカレンダーファイルを作成してください。',
   'Use letters, digits, - and _ only.': '英字、数字、- と _ のみ使えます。',
-  'Used by': '使用している DAG',
+  'Used by': '使用元',
   'after {through}, when the holidays end': '休日の登録期限 {through} 以降',
   'business day': '営業日',
   holiday: '休日',
