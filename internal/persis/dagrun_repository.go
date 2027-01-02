@@ -356,13 +356,23 @@ func (r *DAGRunRepository) FindAttempt(ctx context.Context, ref ir.DAGRunRef) (d
 		return nil, dagrun.ErrDAGRunIDEmpty
 	}
 	if r.ephemeral != nil {
-		attempt, err := r.ephemeral.FindAttempt(ctx, ref)
-		if err == nil {
+		attempt, ephemeralErr := r.ephemeral.FindAttempt(ctx, ref)
+		if ephemeralErr == nil {
 			return newEventingAttempt(attempt, nil, true), nil
 		}
-		if errors.Is(err, dagrun.ErrNoStatusData) {
-			return nil, err
+		if errors.Is(ephemeralErr, dagrun.ErrNoStatusData) {
+			return nil, ephemeralErr
 		}
+		attempt, err := r.store.FindAttempt(ctx, ref)
+		if err == nil {
+			return newEventingAttempt(attempt, nil, false), nil
+		}
+		// Only a miss in both stores confirms that the run is gone; a failed
+		// lookup in the ephemeral store stays the reported error.
+		if errors.Is(err, dagrun.ErrDAGRunIDNotFound) {
+			return nil, ephemeralErr
+		}
+		return nil, err
 	}
 	attempt, err := r.store.FindAttempt(ctx, ref)
 	if err != nil {
@@ -395,13 +405,23 @@ func (r *DAGRunRepository) FindSubAttempt(ctx context.Context, root ir.DAGRunRef
 		return nil, dagrun.ErrDAGRunIDEmpty
 	}
 	if r.ephemeral != nil {
-		attempt, err := r.ephemeral.FindSubAttempt(ctx, root, childRunID)
-		if err == nil {
+		attempt, ephemeralErr := r.ephemeral.FindSubAttempt(ctx, root, childRunID)
+		if ephemeralErr == nil {
 			return newEventingAttempt(attempt, nil, true), nil
 		}
-		if errors.Is(err, dagrun.ErrNoStatusData) {
-			return nil, err
+		if errors.Is(ephemeralErr, dagrun.ErrNoStatusData) {
+			return nil, ephemeralErr
 		}
+		attempt, err := r.store.FindSubAttempt(ctx, root, childRunID)
+		if err == nil {
+			return newEventingAttempt(attempt, nil, false), nil
+		}
+		// Only a miss in both stores confirms that the run is gone; a failed
+		// lookup in the ephemeral store stays the reported error.
+		if errors.Is(err, dagrun.ErrDAGRunIDNotFound) {
+			return nil, ephemeralErr
+		}
+		return nil, err
 	}
 	attempt, err := r.store.FindSubAttempt(ctx, root, childRunID)
 	if err != nil {

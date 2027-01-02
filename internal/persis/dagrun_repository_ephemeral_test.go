@@ -6,6 +6,7 @@ package persis_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"path/filepath"
 	"testing"
 	"time"
@@ -511,4 +512,81 @@ func TestEphemeralPeerLookupFailure(t *testing.T) {
 	repo := persis.NewDAGRunRepository(filedagrun.NewStore(t.TempDir()), nil, persis.DAGRunRepositoryOptions{EphemeralStore: unavailablePeerStore{}})
 	_, err := repo.CreateAttempt(t.Context(), &ir.DAG{Name: "lookup"}, time.Now(), "run", persis.DAGRunCreateAttemptOptions{})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+// failingLookupStore fails lookups with err, as a failed directory read of an
+// attempt does.
+type failingLookupStore struct {
+	persis.DAGRunStore
+	err error
+}
+
+func (s *failingLookupStore) FindAttempt(context.Context, ir.DAGRunRef) (dagrun.Attempt, error) {
+	if s.err == nil {
+		return nil, dagrun.ErrDAGRunIDNotFound
+	}
+	return nil, s.err
+}
+
+func (s *failingLookupStore) FindSubAttempt(context.Context, ir.DAGRunRef, string) (dagrun.Attempt, error) {
+	if s.err == nil {
+		return nil, dagrun.ErrDAGRunIDNotFound
+	}
+	return nil, s.err
+}
+
+// A failed lookup in the ephemeral store stays the reported error when the
+// history has no such run, and a run the history holds is still found.
+func TestEphemeralLookupFailureIsNotAMiss(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dag, err := spec.LoadYAML(ctx, []byte("name: eph\nsteps:\n  - run: echo hi\n"))
+	require.NoError(t, err)
+	baseDir, ephemeralDir := filepath.Join(t.TempDir(), "history"), filepath.Join(t.TempDir(), "temporary")
+	ioErr := fmt.Errorf("read attempt directory: %w", io.ErrUnexpectedEOF)
+	ephemeralStore := &failingLookupStore{DAGRunStore: filedagrun.NewStore(ephemeralDir)}
+	repo := persis.NewDAGRunRepository(
+		filedagrun.NewStore(baseDir),
+		filedagrun.NewWorkDirStore(filepath.Join(baseDir, ".dag-run-work"), baseDir),
+		persis.DAGRunRepositoryOptions{EphemeralStore: ephemeralStore},
+	)
+	writeTestRun(t, repo, dag, "history-root", ir.Succeeded, time.Now(), false)
+	root := ir.NewDAGRunRef(dag.Name, "history-root")
+	child, err := repo.CreateAttempt(ctx, dag, time.Now(), "history-child", persis.DAGRunCreateAttemptOptions{RootDAGRun: root})
+	require.NoError(t, err)
+	require.NoError(t, child.Open(ctx))
+	require.NoError(t, child.Write(ctx, ir.NewStatusBuilder(dag).Create("history-child", ir.Succeeded, 0, time.Now(),
+		ir.WithAttemptID(child.ID()), ir.WithHierarchyRefs(root, root))))
+	require.NoError(t, child.Close(ctx))
+
+	ephemeralStore.err = ioErr
+
+	// The history still serves its own runs while the ephemeral store fails.
+	found, err := repo.FindAttempt(ctx, root)
+	require.NoError(t, err)
+	status, err := found.ReadStatus(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "history-root", status.DAGRunID)
+	foundChild, err := repo.FindSubAttempt(ctx, root, "history-child")
+	require.NoError(t, err)
+	childStatus, err := foundChild.ReadStatus(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "history-child", childStatus.DAGRunID)
+
+	// The history has no such run, so the ephemeral I/O error is the error,
+	// not a miss.
+	_, err = repo.FindAttempt(ctx, ir.NewDAGRunRef(dag.Name, "unknown"))
+	require.ErrorIs(t, err, ioErr)
+	require.NotErrorIs(t, err, dagrun.ErrDAGRunIDNotFound)
+	_, err = repo.FindSubAttempt(ctx, root, "unknown-child")
+	require.ErrorIs(t, err, ioErr)
+	require.NotErrorIs(t, err, dagrun.ErrDAGRunIDNotFound)
+
+	// A miss in both stores stays a miss.
+	ephemeralStore.err = fmt.Errorf("no run: %w", dagrun.ErrDAGRunIDNotFound)
+	_, err = repo.FindAttempt(ctx, ir.NewDAGRunRef(dag.Name, "unknown"))
+	require.ErrorIs(t, err, dagrun.ErrDAGRunIDNotFound)
+	_, err = repo.FindSubAttempt(ctx, root, "unknown-child")
+	require.ErrorIs(t, err, dagrun.ErrDAGRunIDNotFound)
 }
