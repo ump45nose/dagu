@@ -1028,6 +1028,8 @@ describe('Notification connection', () => {
   });
 });
 
+const CHANNEL_TEST_HINT = 'Sends a sample notification to this destination.';
+
 describe('NotificationRulesPage', () => {
   it('keeps pending rule saves on their original remote node', async () => {
     const user = userEvent.setup();
@@ -1153,22 +1155,6 @@ describe('NotificationRulesPage', () => {
     );
   });
 
-  it('explains the channel test only beside its button', () => {
-    const hint = 'Sends a sample notification to this destination.';
-    renderRulesPage();
-    expect(screen.getByRole('button', { name: 'Test channel' })).toBeVisible();
-    expect(screen.getByText(hint)).toBeVisible();
-
-    cleanup();
-    mocks.canChangeChannels = false;
-    renderRulesPage();
-    expect(screen.getByText('slack-test')).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: 'Test channel' })
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText(hint)).not.toBeInTheDocument();
-  });
-
   // Managers of the namespace change its channels, so a developer edits rules
   // without channel controls.
   it('leaves channel controls to managers', async () => {
@@ -1183,6 +1169,7 @@ describe('NotificationRulesPage', () => {
     expect(
       screen.queryByRole('button', { name: 'Test channel' })
     ).not.toBeInTheDocument();
+    expect(screen.queryByText(CHANNEL_TEST_HINT)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add rule' }));
     expect(
       within(screen.getByRole('dialog')).queryByRole('link', {
@@ -1385,6 +1372,7 @@ describe('NotificationRulesPage', () => {
       data: { results: [{ delivered: true }] },
     });
     renderRulesPage();
+    expect(screen.getByText(CHANNEL_TEST_HINT)).toBeVisible();
     await user.click(screen.getByRole('checkbox', { name: 'Failed' }));
     await user.click(screen.getByRole('button', { name: 'Test channel' }));
     expect(await screen.findByText('Test delivered')).toBeVisible();
