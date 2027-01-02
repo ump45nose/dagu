@@ -787,8 +787,8 @@ function RouteRuleCard({
           <I18nText text={lockReason} />
         </p>
       )}
-      <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-border pt-4">
-        {canChangeChannels && (
+      {canChangeChannels && (
+        <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-border pt-4">
           <Button
             variant="outline"
             onClick={testChannel}
@@ -803,25 +803,25 @@ function RouteRuleCard({
             )}
             <I18nText text={testing ? 'Sending...' : 'Test channel'} />
           </Button>
-        )}
-        {testResult ? (
-          <p
-            role={testResult.delivered ? 'status' : 'alert'}
-            className={cn(
-              'text-sm',
-              testResult.delivered ? 'text-success' : 'text-destructive'
-            )}
-          >
-            {testResult.message}
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            <I18nText
-              text={'Sends a sample notification to this destination.'}
-            />
-          </p>
-        )}
-      </div>
+          {testResult ? (
+            <p
+              role={testResult.delivered ? 'status' : 'alert'}
+              className={cn(
+                'text-sm',
+                testResult.delivered ? 'text-success' : 'text-destructive'
+              )}
+            >
+              {testResult.message}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              <I18nText
+                text={'Sends a sample notification to this destination.'}
+              />
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }
