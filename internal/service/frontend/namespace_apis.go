@@ -395,6 +395,7 @@ func namespaceAPIOptions(
 		apiv1.WithProfileStore(stores.ProfileStore(ctx)),
 		apiv1.WithSecretStore(stores.SecretStore(ctx)),
 		apiv1.WithViewStore(stores.ViewStore()),
+		apiv1.WithAgentKeyStore(stores.AgentKeyStore()),
 	)
 	inventories, err := stores.CachedInventoryStore()
 	if err != nil {

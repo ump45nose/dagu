@@ -1172,6 +1172,9 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	if gateway := a.newMCPGateway(); gateway != nil {
 		contextOpts = append(contextOpts, runtime.WithMCPGateway(gateway))
 	}
+	if keys := a.agentKeys(); keys != nil {
+		contextOpts = append(contextOpts, runtime.WithAgentKeys(keys))
+	}
 
 	if a.workDir != "" {
 		contextOpts = append(contextOpts, runtime.WithWorkDir(a.workDir))

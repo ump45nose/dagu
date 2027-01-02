@@ -50,6 +50,16 @@ func usesModelConnection(ctx context.Context, step ir.Step) bool {
 	return len(agentcli.ModelConnections(step, defs, llm, config.GetConfig(ctx).AI.RequireConnections)) > 0
 }
 
+// takesAgentKey reports whether step, of the run of rCtx, can get a key that
+// Dagu keeps for an agent while it runs (Spec 067, "Agent keys").
+func takesAgentKey(rCtx Context, step ir.Step) bool {
+	if rCtx.AgentKeys == nil {
+		return false
+	}
+	agents, open := agentcli.KeyedAgents(rCtx.DAG, step)
+	return len(agents) > 0 || open
+}
+
 // withConnectionToken gets the token of the connection that step uses
 // before the step's output is set up, so that its logs and outputs mask the
 // token from the start (Spec 107 §Masking). The run's connections keep the

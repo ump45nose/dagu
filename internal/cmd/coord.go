@@ -312,6 +312,7 @@ func newCoordinator(
 		DAGRepository:             persistence.DAGRepository,
 		SecretStore:               secretStore,
 		ProfileStore:              profileStore,
+		AgentKeys:                 ctx.settings.AgentKeyStore(),
 		ConnectionStore:           connections,
 		ConnectionTokens:          tokens,
 		ConnectionsEnabled:        cfg.ConnectionsEnabled,

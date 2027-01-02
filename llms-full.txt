@@ -2012,7 +2012,7 @@ The table of the built-in agent CLIs in the AI Steps section gives the keys that
 
 The agent runs as the Dagu user and can read Dagu's data directory and any other file that user can read. A DAG tool or later step that runs files the agent changed, such as a test command, runs agent code with the Dagu user's rights and that step's secrets, and so does another run of the same files. Run such a check inside the agent step, or under an isolation of its own, such as a container that sees only a copy of the files.
 
-`agent.run` steps also run on workers, which need the CLI on their `PATH`. The coordinator relays their model requests and MCP calls, so a worker never holds a key.
+`agent.run` steps also run on workers, which need the CLI on their `PATH`. The coordinator relays their model requests and MCP calls, so a worker never holds the key of a connection. It asks the coordinator for the key that Dagu keeps for an agent (Agent Keys in `references/harnesses.md`), and stores none.
 
 ## harness.run
 
@@ -3086,6 +3086,20 @@ dagu connection apps remove <id|name>
 - `remove` — Removes the connection with its tokens and revokes its refresh token, unless another connection on the server holds the same account and client. Connections on other servers that use the same client, for Google any client of the same Google Cloud project, may lose access. A model connection's key is deleted from the server and stays valid at the provider. Asks first; without a terminal it needs `--yes`
 - `--namespace` — The namespace that owns the connection, as for other commands, also on the server of a remote context. A run uses only its namespace's connections, and a namespace never falls back to another's
 
+### dagu agent
+
+Set the keys that Dagu keeps for the agents of a namespace (Spec 067 "Agent keys"). `agents` is an alias. Every subcommand calls the server's REST API and selects the server and the namespace as `dagu connection` does, and works also with `experimental_connections: false`. No command prints a key. See the Agent Keys section of `references/harnesses.md`.
+
+```sh
+dagu agent list [--namespace <name>]
+dagu agent set-key <name> [--key-stdin] [--namespace <name>]
+dagu agent remove-key <name> [--yes/-y] [--namespace <name>]
+```
+
+- `list` — The agents that take a key: name, CLI, the variable in which the CLI gets the key, and when the key was set, or `none`
+- `set-key` — Sets or replaces the key of an agent. The key comes from the first line of stdin with `--key-stdin`, or is asked for without echo on a terminal; no flag takes it as a value. No vendor is asked, so a wrong key fails the next step of the agent. Needs manager in the namespace
+- `remove-key` — Removes the key after a yes, or with `--yes`, which it needs without a terminal. The steps of the agent then run on the login that the CLI has. The key stays valid at its vendor until it is revoked there
+
 ### dagu identity
 
 Make AWS, Google Cloud, Azure, Vault, or another OIDC service trust the server's DAGs, and manage the keys that sign their tokens (Spec 116). Every subcommand asks the running server, as `dagu connection` does. To sign a token, the server must be connected to Dagu Cloud with an online license, for which the free plan is enough. No command prints a token or a private key. `references/identity.md` covers `identity` in a DAG
@@ -4096,6 +4110,21 @@ steps:
 - A harness step takes the DAG's `llm.connection` only when the server sets `ai.require_connections: true`; that setting also refuses an attempt on a CLI's own sign-in, for both `harness.run` and `agent.run`.
 
 See the AI Steps section of `references/steptypes.md` for protocols, errors, and `llm.connection`. For a coding agent limited to the tools the step names, use `agent.run` instead.
+
+## Agent Keys
+
+Dagu can keep the key that the vendor of a CLI issues for use without a person, one for each agent of a namespace, and give it to the CLI in every step that runs the agent, on the host, in a sandbox, and on a worker. A person sets it with `dagu agent set-key <name>`; `dagu agent list` tells which agents have one. The YAML of the step does not change, and no key belongs in it.
+
+| Agent | Variable that the CLI gets | Key to create |
+|---|---|---|
+| `amp` | `AMP_API_KEY` | An access token from https://ampcode.com/settings/security#access-token |
+| `copilot` | `COPILOT_GITHUB_TOKEN` | A fine-grained GitHub personal access token with the account permission "Copilot Requests"; a classic token (`ghp_`) is refused |
+| `droid` | `FACTORY_API_KEY` | An API key from https://app.factory.ai/settings/api-keys |
+
+- Each attempt uses the first it has of: its `connection`; a credential variable of the CLI that the workflow sets, such as `env: [COPILOT_GITHUB_TOKEN: ...]`; the key of the agent; the login that the CLI finds by itself. For `copilot`, `GH_TOKEN`, `GITHUB_TOKEN`, `COPILOT_PROVIDER_BASE_URL`, and `COPILOT_PROVIDERS_CONFIG` count as such a variable too.
+- No other CLI takes a key, `cursor` and `kiro` included: set the variable of the vendor on the step from a secret. An entry of `harnesses` takes none either, whatever its name.
+- In `agent.run`, only `amp` uses its key; `copilot` and `droid` need a model connection. A step in a container gets no key, and `ai.require_connections: true` refuses a step that would use one.
+- The logs mask the key, and only the process of the CLI gets it, but the agent can read it. Give a step that works on untrusted text a model connection instead.
 
 ## MCP Servers
 

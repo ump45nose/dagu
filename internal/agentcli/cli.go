@@ -47,6 +47,9 @@ type CLI struct {
 	// Sandbox is how harness.run runs the CLI in a sandbox, or nil when the
 	// CLI needs nothing there that differs from the host.
 	Sandbox *Sandbox
+	// AgentKey is how the CLI takes the key that Dagu keeps for an agent, or
+	// nil when Dagu keeps none for the CLI.
+	AgentKey *AgentKey
 }
 
 // SkillAgent is the agent of a CLI in the pinned skills installer.
@@ -101,6 +104,9 @@ func define(c CLI) {
 	}
 	if s := c.Sandbox; s != nil && s.SignIn != nil && !signInComplete(s) {
 		panic(fmt.Sprintf("agentcli: the sign-in of CLI %q is incomplete", c.Name))
+	}
+	if k := c.AgentKey; k != nil && k.Env == "" {
+		panic(fmt.Sprintf("agentcli: the agent key of CLI %q has no variable", c.Name))
 	}
 	if _, dup := registry[c.Name]; dup {
 		panic(fmt.Sprintf("agentcli: duplicate CLI %q", c.Name))

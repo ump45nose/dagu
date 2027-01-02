@@ -811,7 +811,7 @@ func TestTaskNeedsRunsNoEval(t *testing.T) {
 		Target:     "mail",
 		Definition: "params:\n  - name: v\n    type: string\n    eval: \"`exit 3`\"\nsteps:\n  - name: read\n    action: mcp.call\n    with: {connection: work, tool: search}\n",
 	}
-	assert.Equal(t, []string{spec.ConnectionConsumerMCP}, loadTaskNeeds(t.Context(), task).connectionConsumers)
+	assert.Equal(t, []string{spec.ConnectionConsumerMCP}, loadTaskNeeds(t.Context(), task, nil).connectionConsumers)
 }
 
 // The declaration load reads no skill, so a DAG whose steps use skills still
@@ -823,7 +823,7 @@ func TestTaskNeedsReadsNoSkill(t *testing.T) {
 		Target:     "mail",
 		Definition: "steps:\n  - name: read\n    action: mcp.call\n    with: {connection: work, tool: search}\n  - name: ask\n    action: chat.completion\n    with: {provider: local, model: m, prompt: hi, skills: [tone]}\n",
 	}
-	assert.Equal(t, []string{spec.ConnectionConsumerMCP}, loadTaskNeeds(t.Context(), task).connectionConsumers)
+	assert.Equal(t, []string{spec.ConnectionConsumerMCP}, loadTaskNeeds(t.Context(), task, nil).connectionConsumers)
 }
 
 // A held run whose wait passes while no worker matches says what a matching

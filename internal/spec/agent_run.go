@@ -297,7 +297,11 @@ func noAgentRunSignIn(dag *ir.DAG, step ir.Step, provider agentcli.Provider) str
 	const setConnection = "set connection, or llm.connection of the DAG"
 	switch driver := provider.Driver(); {
 	case driver == nil || driver.SignIn == nil:
-		return fmt.Sprintf("an agent.run step cannot run %s on its own sign-in; %s", provider.Name, setConnection)
+		login := "its own sign-in"
+		if provider.CLI.AgentKey != nil {
+			login += " or its agent key"
+		}
+		return fmt.Sprintf("an agent.run step cannot run %s on %s; %s", provider.Name, login, setConnection)
 	case step.Sandboxed():
 		return "an agent.run step in a sandbox cannot use the sign-in of its CLI; " + setConnection
 	case dag.LLM != nil && dag.LLM.Connection != "":

@@ -61,7 +61,7 @@ const anyQuery = "?cli=demo&name=demo&path=demo&session=demo&version=1"
 func requestBody(operation *openapi3.Operation) string {
 	values := map[string]any{
 		"content": "demo", "files": []any{map[string]any{"path": "demo", "content": "demo"}},
-		"intervalDays": 1, "name": "demo", "names": []string{"demo"}, "paths": []string{"demo"}, "provider": "google",
+		"intervalDays": 1, "key": "demo", "name": "demo", "names": []string{"demo"}, "paths": []string{"demo"}, "provider": "google",
 		"spec": "demo", "stepName": "none", "steps": []string{"none"},
 	}
 	body := map[string]any{}

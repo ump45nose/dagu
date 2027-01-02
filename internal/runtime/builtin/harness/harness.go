@@ -151,6 +151,11 @@ type harnessExecutor struct {
 	// and managedJobGracePeriod when set.
 	reconcileInterval time.Duration
 	jobGracePeriod    time.Duration
+	// attemptSecrets are the values that maskSecrets got: what the CLI of each
+	// attempt gets besides the secrets of the run, such as the key of its
+	// agent and the secret of its relay. The live view, the kept turns, the
+	// tool bridge, and the prompt of a correction hide them too.
+	attemptSecrets []string
 	// mcpSession is the MCP gateway policy of the latest attempt, whose
 	// holds of a 429 the next attempt keeps.
 	mcpSession *agenttools.MCPSession
@@ -315,9 +320,12 @@ func (e *harnessExecutor) stop(req cmdutil.StopRequest) error {
 }
 
 // SetSecretMasker implements executor.SecretMaskerAware: the step's logs
-// and outputs mask the relay secret of each attempt on a model connection.
+// and outputs mask the secrets of each attempt.
 func (e *harnessExecutor) SetSecretMasker(mask func(values ...string)) {
-	e.maskSecrets = mask
+	e.maskSecrets = func(values ...string) {
+		e.attemptSecrets = append(e.attemptSecrets, values...)
+		mask(values...)
+	}
 }
 
 func (e *harnessExecutor) SetPushBackContext(inputs map[string]string, iteration int) {
@@ -733,7 +741,7 @@ func (e *harnessExecutor) runSubprocessOnce(ctx context.Context, cfg providerCon
 		return nil, err
 	}
 	// Another step can fetch a secret while the CLI runs (Spec 103).
-	masker := newStepMasker(ctx, append(runSecrets(ctx), at.secrets()...))
+	masker := newStepMasker(ctx, append(runSecrets(ctx), e.attemptSecrets...))
 	defer runtime.GetEnv(ctx).RunSecrets.Watch(masker.Add)()
 	view := newLiveView(cfg, stderr, masker)
 	args = slices.Concat(view.args(), args, turn.args())

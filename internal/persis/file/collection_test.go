@@ -61,6 +61,7 @@ func TestFileBackendPreservesCollectionLayout(t *testing.T) {
 	}{
 		{persis.CollectionAPIKeys, paths.APIKeysDir, true},
 		{persis.CollectionActiveDistributedRuns, filepath.Join(distributedDir, "active-runs"), false},
+		{persis.CollectionAgentKeys, filepath.Join(dataDir, "agent-keys"), true},
 		{persis.CollectionAgentSessionCleanups, filepath.Join(dataDir, "agent-session-cleanups"), false},
 		{persis.CollectionDAGPins, filepath.Join(dataDir, "dag-pins"), true},
 		{persis.CollectionDAGRunLeases, filepath.Join(distributedDir, "leases"), false},

@@ -171,6 +171,7 @@ func initStores(
 	stores.IdentityProber = server.IdentityProber()
 
 	stores.View = namespace.ViewStore()
+	stores.AgentKeys = namespace.AgentKeyStore()
 
 	hostKeyStore, err := namespace.HostKeyStore()
 	if err != nil {

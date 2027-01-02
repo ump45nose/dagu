@@ -111,6 +111,7 @@ var (
 	_ rtagent.ConnectionChecker  = (*remoteConnections)(nil)
 	_ rtagent.ModelGatewaySource = (*remoteConnections)(nil)
 	_ rtagent.MCPGatewaySource   = (*remoteConnections)(nil)
+	_ rtagent.AgentKeySource     = (*remoteConnections)(nil)
 )
 
 func newRemoteConnections(client coordinator.ConnectionTokenClient, owner serviceregistry.HostInfo, run coordinator.WorkerAttempt, claimToken string) *remoteConnections {

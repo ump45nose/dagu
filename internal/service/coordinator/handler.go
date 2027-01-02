@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dagucloud/dagu/v3/internal/agentkey"
 	"github.com/dagucloud/dagu/v3/internal/agentsession"
 	"github.com/dagucloud/dagu/v3/internal/aigateway"
 	"github.com/dagucloud/dagu/v3/internal/cmn/artifactpath"
@@ -148,6 +149,7 @@ var (
 	errNoSandboxWorkers             = noMatchError(`no matching worker can run a sandbox; "dagu sandbox check" on the host of a worker tells what it lacks`)
 	errNoHoldWorkers                = noMatchError("no matching worker can hold steps, and a step of the run is on hold: upgrade the matching workers")
 	errNoLiveRetryWorkers           = noMatchError("no matching worker can retry a step of a child run while the root run is running: upgrade the matching workers")
+	errNoAgentKeyWorkers            = noMatchError("no matching worker can use the key of an agent, and Dagu keeps one for an agent of the run: upgrade the matching workers")
 	errRunHeartbeatRepairSkipped    = errors.New("run heartbeat repair skipped")
 	errManualActionCheckpointChange = errors.New("completed manual action checkpoint changed")
 )
@@ -378,6 +380,10 @@ type HandlerConfig struct {
 	// Optional - when nil, ResolveRuntimeProfile returns FailedPrecondition.
 	ProfileStore profilepkg.Store
 
+	// AgentKeys keeps the keys of the agents of the default namespace for its
+	// steps on workers. Optional - when nil, ResolveAgentKey answers none.
+	AgentKeys agentkey.Store
+
 	// ConnectionStore and ConnectionTokens answer the connection tokens of
 	// runs on workers. Optional - when either is nil,
 	// ResolveConnectionToken returns Unavailable.
@@ -530,6 +536,7 @@ func NewHandler(cfg HandlerConfig) *Handler {
 			DAGRepository:            cfg.DAGRepository,
 			SecretStore:              cfg.SecretStore,
 			ProfileStore:             cfg.ProfileStore,
+			AgentKeys:                cfg.AgentKeys,
 			NodeInventory:            cfg.NodeInventory,
 			TrustedHostKeys:          cfg.TrustedHostKeys,
 			AgentSessionCleanupQueue: cfg.AgentSessionCleanupQueue,
@@ -816,7 +823,7 @@ func (h *Handler) Dispatch(ctx context.Context, req *coordinatorv1.DispatchReque
 		// Without the shared queue a handoff leaves no record to recognize a
 		// repeat by, so each call prepares an attempt of its own.
 		req.Task.AttemptId = ""
-		needs := loadTaskNeeds(ctx, req.Task)
+		needs := loadTaskNeeds(ctx, req.Task, h.stores(ctx).AgentKeys)
 		needs.apply(req.Task)
 		if err := h.ensureWaitingWorkerAvailability(ctx, req.Task.WorkerSelector, req.Task.TargetWorkerId, needs); err != nil {
 			return nil, status.Error(dispatchErrorCode(err), err.Error())
@@ -863,7 +870,7 @@ func (h *Handler) Dispatch(ctx context.Context, req *coordinatorv1.DispatchReque
 	if err != nil {
 		return nil, status.Error(codes.Internal, "failed to list workers: "+err.Error())
 	}
-	needs := sync.OnceValue(func() taskNeeds { return loadTaskNeeds(ctx, req.Task) })
+	needs := sync.OnceValue(func() taskNeeds { return loadTaskNeeds(ctx, req.Task, h.stores(ctx).AgentKeys) })
 	shortfall := workerShortfall(healthyWorkers, req.Task, needs)
 	// A repeat of an admitted dispatch needs no worker now, so a shortfall
 	// does not refuse it.
@@ -903,7 +910,7 @@ func (h *Handler) Dispatch(ctx context.Context, req *coordinatorv1.DispatchReque
 	if shortfall != nil && req.Task.BoundNode != "" {
 		if errors.Is(shortfall, errNoConnectionWorkers) || errors.Is(shortfall, errNoIdentityWorkers) || errors.Is(shortfall, errNoAgentRunWorkers) ||
 			errors.Is(shortfall, errNoChatWorkers) || errors.Is(shortfall, errNoSandboxWorkers) || errors.Is(shortfall, errNoHoldWorkers) ||
-			errors.Is(shortfall, errNoLiveRetryWorkers) || errors.Is(shortfall, errNoNamespaceWorkers) {
+			errors.Is(shortfall, errNoLiveRetryWorkers) || errors.Is(shortfall, errNoAgentKeyWorkers) || errors.Is(shortfall, errNoNamespaceWorkers) {
 			return nil, status.Errorf(codes.FailedPrecondition, "worker node %q: %v", req.Task.BoundNode, shortfall)
 		}
 		return nil, status.Errorf(codes.FailedPrecondition, "worker node %q is offline", req.Task.BoundNode)
@@ -2194,6 +2201,8 @@ func connectionShortfall(workers []dispatch.WorkerHeartbeatRecord, selector map[
 		return errNoHoldWorkers
 	case queue.NoLiveRetryWorker:
 		return errNoLiveRetryWorkers
+	case queue.NoAgentKeyWorker:
+		return errNoAgentKeyWorkers
 	}
 	return errNoConnectionWorkers
 }
@@ -2545,7 +2554,7 @@ func (h *Handler) heldDispatchError(task *dispatch.DispatchTask, workers healthy
 	needed := connectionShortfall([]dispatch.WorkerHeartbeatRecord{{LastHeartbeatAt: time.Now().UnixMilli()}}, nil, "", task.ConnectionConsumers)
 	switch {
 	case errors.Is(shortfall, errNoAgentRunWorkers), errors.Is(shortfall, errNoChatWorkers), errors.Is(shortfall, errNoSandboxWorkers),
-		errors.Is(shortfall, errNoHoldWorkers), errors.Is(shortfall, errNoLiveRetryWorkers):
+		errors.Is(shortfall, errNoHoldWorkers), errors.Is(shortfall, errNoLiveRetryWorkers), errors.Is(shortfall, errNoAgentKeyWorkers):
 		return shortfall.Error()
 	case errors.Is(shortfall, errNoNamespaceWorkers):
 		return reason + "; the run needs a worker that supports namespaces, and the matching workers do not: upgrade them"

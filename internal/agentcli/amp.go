@@ -11,5 +11,8 @@ func init() {
 		Name:       "amp",
 		Harness:    Invocation{Binary: "amp", Prompt: Prompt{Mode: ir.HarnessPromptModeFlag, Flag: "-x"}},
 		SkillAgent: &SkillAgent{ID: "amp"},
+		// https://ampcode.com/docs/cli: the variable takes precedence over
+		// saved accounts.
+		AgentKey: &AgentKey{Env: "AMP_API_KEY"},
 	})
 }

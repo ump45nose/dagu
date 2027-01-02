@@ -72,8 +72,8 @@ the sign-in that the CLI already has. So a personal machine needs no setup.
 - **Model provider**: the service that runs the models, such as Anthropic, or a server in your own network.
 - **CLI**: a coding agent that runs as a command-line program, such as `claude`. The step key `provider` names
   it.
-- **Own sign-in**: the access to a model that a CLI finds by itself on the host, in its login, its settings or
-  an environment variable.
+- **Own sign-in**: the access to a model that a CLI has without a connection: its login on the host, its settings,
+  an environment variable, or the [agent key](067-harness.md#agent-keys) that Dagu keeps for it.
 - **Preset**: default settings that Dagu has for one model provider.
 - **Shared key**: one key that connections in several namespaces use.
 - **Gateway**: the part of Dagu that adds the key to a model request ([Spec 094](094-ai-gateway.md)).
@@ -415,6 +415,9 @@ An administrator can require that every model step uses a model connection, with
   or the CLI cannot use it.
 - a `harness.run` attempt of a provider that cannot use a model connection, or whose `provider` is a reference
 - an `agent.run` attempt that has no connection, neither its own nor `llm.connection`
+
+An [agent key](067-harness.md#agent-keys) is not a model connection, because the agent can read it. A step that
+would use one fails too.
 
 The rule also covers handlers, the body of a `foreach` step and the other DAGs in the same file. `dagu validate`
 and the MCP tool `dagu_change` ([Spec 022](022-mcp-change-tool.md)) reject such a DAG, and the editor warns about

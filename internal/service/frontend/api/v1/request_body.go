@@ -23,12 +23,13 @@ import (
 
 // The routes of the skills (Spec 096), the create and change of a
 // connection or an OAuth app and the share of a shared key (Spec 093), the
-// change of the settings of the sandboxes of a host (Spec 117), and the save
-// of a file of the DAG directory (Spec 102), check each body against the
-// OpenAPI document, also when server.strict_validation is off: a body is
-// bounded, and a field that the schema does not have is refused. A typo
-// then gives a 400, not a request that silently does less, returns a
-// setting to its default, or empties a file.
+// key of an agent (Spec 067), the change of the settings of the sandboxes of
+// a host (Spec 117), and the save of a file of the DAG directory (Spec 102),
+// check each body against the OpenAPI document, also when
+// server.strict_validation is off: a body is bounded, and a field that the
+// schema does not have is refused. A typo then gives a 400, not a request
+// that silently does less, returns a setting to its default, or empties a
+// file.
 // The check does not depend on the Content-Type: the generated handlers
 // decode JSON whatever the header says, so a body with another type, or
 // with none, is refused instead.
@@ -159,7 +160,7 @@ func closedBodyLimit(r *http.Request, mountedAPIPath string) (int64, bool) {
 	if relative == "skills" || relative == "skills-download" || strings.HasPrefix(relative, "skills/") {
 		return maxSkillsRequestBodyBytes, true
 	}
-	if isConnectionWrite(r.Method, relative) || isOAuthAppWrite(r.Method, relative) {
+	if isConnectionWrite(r.Method, relative) || isOAuthAppWrite(r.Method, relative) || isAgentKeyWrite(r.Method, relative) {
 		return maxConnectionRequestBodyBytes, true
 	}
 	if r.Method == http.MethodPut && relative == "sandboxes/settings" {
@@ -203,4 +204,10 @@ func isConnectionWrite(method, relative string) bool {
 	}
 	name, ok := strings.CutPrefix(relative, "connections/")
 	return ok && method == http.MethodPatch && name != "" && !strings.Contains(name, "/")
+}
+
+// isAgentKeyWrite reports whether a request of method to relative sets the key
+// of an agent, PUT /agents/{agentName}/key.
+func isAgentKeyWrite(method, relative string) bool {
+	return method == http.MethodPut && strings.HasPrefix(relative, "agents/") && strings.HasSuffix(relative, "/key")
 }

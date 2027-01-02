@@ -7,6 +7,7 @@ import (
 	"context"
 	"sync/atomic"
 
+	"github.com/dagucloud/dagu/v3/internal/agentkey"
 	"github.com/dagucloud/dagu/v3/internal/audit"
 	authmodel "github.com/dagucloud/dagu/v3/internal/auth"
 	"github.com/dagucloud/dagu/v3/internal/cloudconn"
@@ -66,6 +67,7 @@ type Stores struct {
 	View                 view.Store
 	Inventory            inventory.Store
 	HostKeys             inventory.HostKeyStore
+	AgentKeys            agentkey.Store
 	WorkerNodes          inventory.WorkerNodeStore
 	PublicWebhooks       publicwebhook.Store
 	// Namespaces is the namespace registry, which NewServer requires.

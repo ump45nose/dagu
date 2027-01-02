@@ -20,6 +20,7 @@ import (
 const (
 	CollectionAPIKeys               = "api_keys"
 	CollectionActiveDistributedRuns = "active_distributed_runs"
+	CollectionAgentKeys             = "agent_keys"
 	CollectionAgentSessionCleanups  = "agent_session_cleanups"
 	CollectionDAGPins               = "dag_pins"
 	CollectionDAGRunLeases          = "dag_run_leases"

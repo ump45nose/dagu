@@ -10,6 +10,7 @@ This spec defines:
 - the keys of a `harness.run` step, and the block `harness`, which holds their defaults for a DAG
 - which agents a step can run, and the block `harnesses`, which adds more
 - how the agent gets its prompt, its options, its skills and its MCP servers
+- the keys that Dagu keeps for agents, so that no person has to sign them in
 - what happens when an agent fails, and when another one takes over
 - what the step returns, and what its log shows while the agent works
 
@@ -62,6 +63,7 @@ hides these differences.
 - **ACP agent**: an agent that speaks the Agent Client Protocol. A program talks to it through the
   protocol, not through command-line options.
 - **Provider**: the agent that a step names in the key `provider`.
+- **Agent key**: a key that the vendor of an agent CLI issues for use without a person.
 - **Attempt**: one run of an agent for a step. A step makes one attempt, and one more for each entry
   of `fallback` that it needs.
 - **Session**: a conversation that an ACP agent keeps, and can continue later.
@@ -81,7 +83,7 @@ The step has `action: harness.run`. Its `with` takes these keys:
 | `prompt_files` | list | Files whose text is the task. See [Prompt files](#prompt-files). |
 | `stdin` | string | More text for the agent, such as a patch. See [Prompt and stdin](#prompt-and-stdin). |
 | `args` | list | Command-line arguments for the agent CLI. See [Arguments](#arguments). |
-| `connection` | string | The model connection of a built-in CLI. Without one, the CLI uses its own sign-in. See [Spec 093](093-model-connections.md#keys). |
+| `connection` | string | The model connection of a built-in CLI. Without one, the CLI uses its [agent key](#agent-keys) or its own sign-in. See [Spec 093](093-model-connections.md#keys). |
 | `model`, `effort` | string | The model, and how hard it thinks. See [Model and effort](#model-and-effort). |
 | `skills` | list | Skills that the agent can read. See [Skills](#skills). |
 | `mcp_servers` | list | MCP servers whose tools the agent can use. See [MCP servers](#mcp-servers). |
@@ -149,9 +151,9 @@ error. When the name looks like a typing mistake, the error suggests the right o
 The name can be a reference, such as `${params.AGENT}`. Dagu then makes the checks that depend on the
 provider when the step starts, not at validation.
 
-Dagu does not install the agent. The program must be on the host that runs the step, and signed in when
-it needs that. `dagu validate` cannot check this. Dagu looks for the program when its attempt starts,
-and a missing one fails only that attempt.
+Dagu does not install the agent. The program must be on the host that runs the step. When it needs a login,
+it must be signed in there, or have an [agent key](#agent-keys). `dagu validate` cannot check this. Dagu
+looks for the program when its attempt starts, and a missing one fails only that attempt.
 
 ### Adding a CLI
 
@@ -465,6 +467,118 @@ These rules fail the step when it starts. `dagu validate` does not check all of 
   `container.exec`.
 - `skills`, `mcp_servers`, `managed: true` and a local ACP agent do not work in a container.
 - A remote ACP agent ignores the `container` of the DAG, and fails with one on the step.
+
+## Agent keys
+
+Most agent CLIs need a login at their vendor. A person can sign the CLI in, but only on one host at a time, and
+must do it again when the login ends. Some vendors also issue a key for use without a person. Dagu can keep one
+such key for each agent of a namespace. Every step of the namespace that runs the agent then uses it, on the host,
+in a sandbox and on a worker.
+
+```text
+$ dagu agent set-key copilot
+Key, not shown:
+Set the key of agent copilot in namespace default. Its CLI gets the key in COPILOT_GITHUB_TOKEN.
+```
+
+The step needs no other setting:
+
+```yaml
+steps:
+  - id: review
+    action: harness.run
+    with:
+      provider: copilot
+      prompt: Review the last commit.
+```
+
+For an agent without a key, nothing changes.
+
+### Agents that take a key
+
+| Agent | Variable of the key | Key to create |
+| --- | --- | --- |
+| `amp` | `AMP_API_KEY` | An access token, from the [settings](https://ampcode.com/settings/security#access-token) of the Amp account. |
+| `copilot` | `COPILOT_GITHUB_TOKEN` | A [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) of GitHub with the account permission "Copilot Requests". Dagu refuses a classic token (`ghp_`), because the CLI ignores it. |
+| `droid` | `FACTORY_API_KEY` | An API key, from the [settings](https://app.factory.ai/settings/api-keys) of the Factory account. |
+
+Dagu takes a key only for a CLI whose vendor documents that the CLI uses the variable even when a login is stored on
+the host. With any other CLI, a step could run on another account and nobody would notice. For this reason, `cursor`
+and `kiro` take none: `kiro` prefers its stored login, and the documents of `cursor` do not say what comes first. A
+step can still set the variable of such a CLI itself.
+
+An entry of `harnesses` takes no key, even when it has the name of a built-in CLI.
+
+### Which login an attempt uses
+
+An attempt uses the first of these that it has:
+
+1. its [model connection](093-model-connections.md#which-connection-a-cli-step-uses)
+2. a credential that the workflow sets in a variable, for example in `env` of the step or the DAG, in a dotenv file
+   or as a secret
+3. the key of the agent
+4. what the CLI finds by itself: a variable of the Dagu process, or a stored login
+
+These variables count as a credential of the workflow, unless they are empty:
+
+| Agent | Variables |
+| --- | --- |
+| `amp` | `AMP_API_KEY` |
+| `copilot` | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`. Also `COPILOT_PROVIDER_BASE_URL` and `COPILOT_PROVIDERS_CONFIG`, which choose another model provider. |
+| `droid` | `FACTORY_API_KEY` |
+
+- With `agent.run`, a variable that holds a secret of the run does not count, because
+  [the agent never gets it](103-step-secrets.md#values-at-the-agent-step).
+- The key replaces a variable of the same name that the Dagu process has. For `copilot`, Dagu also removes the two
+  variables of the model provider. `GH_TOKEN` and `GITHUB_TOKEN` stay, because the tools of the agent can need them.
+- The key does not change the files of the CLI. With `harness.run`, a file of the user that chooses another model
+  provider, such as `~/.copilot/providers.json`, still applies.
+- When Dagu has a key for the agent but cannot read it, the attempt fails. It does not run on another login.
+
+### Where a key does not work
+
+- With `agent.run`, only `amp` uses its key. `copilot` and `droid` need a
+  [model connection](093-model-connections.md#which-connection-a-cli-step-uses) there, and validation says so.
+- `ai.require_connections: true` refuses a step that would use a key ([Spec 093](093-model-connections.md#policy)).
+- A step in a [container](#containers) gets no key.
+- A [workflow test](101-workflow-tests.md) and a run of the embedded engine read no key.
+
+### Who can read a key
+
+Dagu stores a key [encrypted](107-connections.md#encryption-key). No command, page or API answer shows it, and Dagu
+masks it in the logs and outputs of the step. Only the process of the CLI gets it, not a step beside it. On a worker,
+[Spec 107](107-connections.md#keys-of-agents-on-a-worker) applies.
+
+**The agent can read the key**, and can send it to any address that it reaches. So everyone who can write and run
+DAGs in the namespace can use the account. Give a step that works on text that you do not trust a
+[model connection](093-model-connections.md) instead, whose key no agent gets.
+
+### Setting and removing a key
+
+`dagu agent` calls a Dagu server, as [`dagu connection`](107-connections.md#cli) does. `dagu agents` is the same
+command.
+
+| Command | Use |
+| --- | --- |
+| `list` | Lists the agents that take a key, the variable of each, and when its key was set. |
+| `set-key NAME` | Sets the key of an agent, or replaces it. It asks for the key without showing it, or reads the first line of the standard input with `--key-stdin`. No option takes the key as its value. |
+| `remove-key NAME` | Removes the key. It asks first, unless `--yes` is set. Without a terminal, it needs `--yes`. |
+
+The REST API has the same operations. `namespace` selects the namespace:
+
+| Route | Use |
+| --- | --- |
+| `GET /agents` | Lists the agents that take a key. |
+| `PUT /agents/{name}/key` | Sets or replaces the key. 400 for an agent that takes no key, and for a key that cannot be right. |
+| `DELETE /agents/{name}/key` | Removes the key. 404 when the agent has none. |
+
+- To see the list, a person needs the role `viewer` or higher in the namespace. To set or remove a key, `manager` or
+  higher.
+- The audit log records each set and each remove, without the key.
+- Dagu does not try the key when it is set. A wrong key fails the next step, with the error of the CLI.
+- A removed key stays valid at its vendor until a person revokes it there. So does a key that Dagu removes with its
+  namespace.
+- Keys work whether or not [connections are turned off](107-connections.md#turning-connections-off).
 
 ## ACP agents
 

@@ -28,6 +28,7 @@ func TestNamespaceCollectionsKeepNamesOfDAGFiles(t *testing.T) {
 		persis.CollectionWebhooks,
 	}
 	withoutDAGFileNames := []string{
+		persis.CollectionAgentKeys,
 		persis.CollectionAgentSessionCleanups,
 		persis.CollectionDAGState, // by the DAG's name field
 		persis.CollectionGitSync,

@@ -812,6 +812,9 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 	if stores.HostKeys != nil {
 		apiOpts = append(apiOpts, apiv1.WithHostKeyStore(stores.HostKeys))
 	}
+	if stores.AgentKeys != nil {
+		apiOpts = append(apiOpts, apiv1.WithAgentKeyStore(stores.AgentKeys))
+	}
 	if stores.WorkerNodes != nil {
 		apiOpts = append(apiOpts, apiv1.WithWorkerNodeStore(stores.WorkerNodes))
 	}

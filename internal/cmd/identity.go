@@ -20,10 +20,6 @@ import (
 // identityCommandName names the command group.
 const identityCommandName = "identity"
 
-// unservedPathMessage is the answer of a server to a path that it does not
-// serve, as http.NotFound writes it.
-const unservedPathMessage = "404 page not found"
-
 var identityYesFlag = commandLineFlag{
 	name:      "yes",
 	shorthand: "y",
@@ -81,11 +77,7 @@ func callIdentityAPI(ctx *Context, inNamespace bool, method, path string, body, 
 	}
 	// The test of an identity waits for its provider.
 	err = client.atLeast(completeTimeout).do(ctx, method, path, body, out, query)
-	// A server that knows the path says in its own words what it did not find.
-	if rerr, ok := errors.AsType[*remoteError](err); ok && rerr.NotFound() && rerr.Message == unservedPathMessage {
-		return fmt.Errorf("the server at %s does not serve workload identity; upgrade it to use this command", c.client.baseURL)
-	}
-	return c.explain(err)
+	return c.explain(c.whenUnserved(err, "workload identity"))
 }
 
 func printIdentity(ctx *Context, status *api.IdentityStatus, now time.Time) error {

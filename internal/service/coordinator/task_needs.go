@@ -7,6 +7,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/dagucloud/dagu/v3/internal/agentkey"
 	"github.com/dagucloud/dagu/v3/internal/dispatch"
 	"github.com/dagucloud/dagu/v3/internal/ir"
 	"github.com/dagucloud/dagu/v3/internal/proto/convert"
@@ -24,10 +25,11 @@ type taskNeeds struct {
 }
 
 // loadTaskNeeds reads the needs of the definition of task, and of the steps
-// that are held in the run that it continues. A definition that fails to load
-// needs nothing here, so the task is matched as before; preparing its attempt
-// reports the failure.
-func loadTaskNeeds(ctx context.Context, task *coordinatorv1.Task) taskNeeds {
+// that are held in the run that it continues. keys are the agent keys of the
+// namespace of the run, or nil. A definition that fails to load needs nothing
+// here, so the task is matched as before; preparing its attempt reports the
+// failure.
+func loadTaskNeeds(ctx context.Context, task *coordinatorv1.Task, keys agentkey.Store) taskNeeds {
 	dag, err := loadNeedsDAG(ctx, task)
 	if err != nil {
 		return taskNeeds{}
@@ -37,6 +39,10 @@ func loadTaskNeeds(ctx context.Context, task *coordinatorv1.Task) taskNeeds {
 	needs := taskNeeds{connectionConsumers: runConnectionConsumers(dag, previous, task.NodeStep)}
 	if task.LiveRetry {
 		needs.connectionConsumers = append(needs.connectionConsumers, spec.ConnectionConsumerLiveRetry)
+	}
+	// A run of a command step with nodes has no step that runs an agent.
+	if task.NodeStep == "" && needsAgentKey(ctx, dag, keys) {
+		needs.connectionConsumers = append(needs.connectionConsumers, spec.ConnectionConsumerAgentKey)
 	}
 	return needs
 }
@@ -79,14 +85,14 @@ func loadNeedsDAG(ctx context.Context, task *coordinatorv1.Task) (*ir.DAG, error
 }
 
 // apply records the needs on task, where a claim reads them. The consumers
-// of agent.run, of chat steps, of sandboxed steps, and of held steps alone
-// need no connection token.
+// of agent.run, of chat steps, of sandboxed steps, of held steps, and of agent
+// keys alone need no connection token.
 func (n taskNeeds) apply(task *coordinatorv1.Task) {
 	task.ConnectionConsumers = n.connectionConsumers
 	task.NeedsConnectionTokens = slices.ContainsFunc(n.connectionConsumers, func(consumer string) bool {
 		return !spec.IsAgentRunConsumer(consumer) && consumer != spec.ConnectionConsumerChat &&
 			consumer != spec.ConnectionConsumerSandbox && consumer != spec.ConnectionConsumerHold &&
-			consumer != spec.ConnectionConsumerLiveRetry
+			consumer != spec.ConnectionConsumerLiveRetry && consumer != spec.ConnectionConsumerAgentKey
 	})
 }
 

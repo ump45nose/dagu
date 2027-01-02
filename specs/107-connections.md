@@ -687,6 +687,22 @@ Two rules help to avoid surprises:
   `dag: mail-${params.team}`, cannot use connections when it runs in the process of its parent. It can when
   it has a `worker_selector`.
 
+#### Keys of agents on a worker
+
+An [agent key](067-harness.md#agent-keys) is not a connection, but a worker gets it in the same way. For each attempt
+that can use one, the worker asks the coordinator. It never stores the key.
+
+- The coordinator answers only to the worker that the run was sent to, with a key of the namespace of the run.
+- The DAG of the run must name the agent in a step that can use its key. When such a step has a reference as its
+  `provider`, any agent of the namespace counts.
+- A child DAG whose name comes from a reference cannot use a key in the process of its parent, as it cannot use a
+  connection. Its step fails when Dagu has a key for the agent.
+- A run that needs a key goes only to a worker that can ask for one. When only older workers match, the run waits or
+  fails, and the error says to upgrade them.
+- **Upgrade workers before the coordinator.** An older worker that already has a run, or that runs a child DAG of
+  another file in the process of its parent, does not ask. The CLI then uses the login of that host.
+- Under a coordinator that is too old, a worker gets no key, and the CLI uses the login of the host.
+
 ### Events
 
 Dagu sends a message when a connection breaks and when it works again:

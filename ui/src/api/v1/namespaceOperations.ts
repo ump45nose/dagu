@@ -29,6 +29,9 @@ type NamespaceOperation = {
 // Type checking fails while this list and schema.ts differ: an extra entry
 // fails the satisfies clause, and a missing one fails Complete below.
 const operations = [
+  'GET /agents',
+  'DELETE /agents/{agentName}/key',
+  'PUT /agents/{agentName}/key',
   'GET /artifacts',
   'GET /backfills',
   'GET /backfills/{backfillId}',

@@ -312,6 +312,7 @@ var externalOperations = map[string][]externalCheck{
 	"GetIdentitySetup":           {{extauthz.ActionConnectionsRead, scopeNamespace}, {extauthz.ActionWorkflowsRead, scopeIdentityWorkflow}},
 	"ListOAuthApps":              {{extauthz.ActionConnectionsRead, scopeNamespace}},
 	"GetOAuthApp":                {{extauthz.ActionConnectionsRead, scopeNamespace}},
+	"ListAgents":                 {{extauthz.ActionConnectionsRead, scopeNamespace}},
 
 	"CreateConnection":                {{extauthz.ActionConnectionsWrite, scopeNamespace}, {extauthz.ActionWorkflowsWrite, scopeIdentityTarget}},
 	"UpdateConnection":                {{extauthz.ActionConnectionsWrite, scopeNamespace}, {extauthz.ActionWorkflowsWrite, scopeIdentityTarget}},
@@ -328,6 +329,8 @@ var externalOperations = map[string][]externalCheck{
 	"CreateOAuthApp":                  {{extauthz.ActionConnectionsWrite, scopeNamespace}},
 	"UpdateOAuthApp":                  {{extauthz.ActionConnectionsWrite, scopeNamespace}},
 	"DeleteOAuthApp":                  {{extauthz.ActionConnectionsWrite, scopeNamespace}},
+	"SetAgentKey":                     {{extauthz.ActionConnectionsWrite, scopeNamespace}},
+	"DeleteAgentKey":                  {{extauthz.ActionConnectionsWrite, scopeNamespace}},
 
 	"CallConnectionTool":       {{extauthz.ActionConnectionsUse, scopeNamespace}},
 	"AnswerConnectionToolCall": {{extauthz.ActionConnectionsUse, scopeNamespace}},

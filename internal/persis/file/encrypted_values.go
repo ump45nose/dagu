@@ -21,6 +21,7 @@ import (
 // encryptedCollections are the collections whose stores encrypt values
 // with the store key.
 var encryptedCollections = []string{
+	persis.CollectionAgentKeys,
 	persis.CollectionConnectionTokens,
 	persis.CollectionGitSync,
 	persis.CollectionIncidents,

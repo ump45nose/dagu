@@ -294,6 +294,20 @@ func (c *connectionCLI) whenDisabled(ctx context.Context, err error) error {
 	return fmt.Errorf("the server at %s does not serve connections: experimental_connections is off there, or the server predates connections", c.client.baseURL)
 }
 
+// unservedPathMessage is the answer of a server to a path that it does not
+// serve, as http.NotFound writes it.
+const unservedPathMessage = "404 page not found"
+
+// whenUnserved replaces err with one that asks for an upgrade when the server
+// predates the feature that the command calls. A server that knows the path
+// says in its own words what it did not find.
+func (c *connectionCLI) whenUnserved(err error, feature string) error {
+	if rerr, ok := errors.AsType[*remoteError](err); ok && rerr.NotFound() && rerr.Message == unservedPathMessage {
+		return fmt.Errorf("the server at %s does not serve %s; upgrade it to use this command", c.client.baseURL, feature)
+	}
+	return err
+}
+
 // explain adds to err what to do when the local server is not running,
 // presents a certificate for another host, or asks for credentials that
 // the local context does not have.

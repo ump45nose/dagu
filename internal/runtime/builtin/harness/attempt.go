@@ -22,6 +22,9 @@ type cliAttempt struct {
 	files *attemptFiles
 	// conn is the relay of an attempt on a model connection, or nil.
 	conn *modelConnection
+	// key is the key that Dagu keeps for the agent of an attempt without a
+	// model connection, or nil.
+	key *attemptKey
 	// usage reads the usage of the models of an attempt on the CLI's own
 	// sign-in, or is nil.
 	usage *usageReceiver
@@ -33,11 +36,18 @@ type cliAttempt struct {
 }
 
 // startAttempt starts an attempt of cfg and, on a model connection, its
-// relay with the limit of model turns turns, or nil for none. close ends
-// the attempt.
+// relay with the limit of model turns turns, or nil for none. Without a
+// connection, it reads the key that Dagu keeps for the agent. close ends the
+// attempt.
 func (e *harnessExecutor) startAttempt(ctx context.Context, cfg providerConfig, turns *aigateway.TurnLimit) (*cliAttempt, error) {
 	at := &cliAttempt{cfg: cfg, files: newAttemptFiles(cfg), stepLog: &lockedWriter{w: e.stderrWriter()}}
 	if cfg.connection == "" {
+		key, err := e.agentKey(ctx, cfg)
+		if err != nil {
+			at.files.close(at.stepLog)
+			return nil, err
+		}
+		at.key = key
 		return at, nil
 	}
 	conn, err := e.startModelConnection(ctx, cfg, turns, at.files, at.stepLog)
@@ -52,9 +62,10 @@ func (e *harnessExecutor) startAttempt(ctx context.Context, cfg providerConfig, 
 	return at, nil
 }
 
-// environ returns env, the variables of the step, with those by which the
-// CLI finds what Dagu serves the attempt.
+// environ returns env, the variables of the step, with the key of the agent
+// and the variables by which the CLI finds what Dagu serves the attempt.
 func (at *cliAttempt) environ(env []string) []string {
+	env = at.key.environ(env)
 	if at.conn != nil {
 		env = at.conn.environ(env)
 	}
@@ -65,21 +76,6 @@ func (at *cliAttempt) environ(env []string) []string {
 		env = agentcli.LoopbackNoProxy(append(env, at.gateway.env...))
 	}
 	return env
-}
-
-// secrets returns the secrets by which the CLI reaches what Dagu serves the
-// attempt.
-func (at *cliAttempt) secrets() []string {
-	var secrets []string
-	if at.conn != nil {
-		secrets = append(secrets, at.conn.relay.Secret())
-	}
-	if at.gateway != nil {
-		for _, server := range at.gateway.servers {
-			secrets = append(secrets, server.listener.Secret())
-		}
-	}
-	return secrets
 }
 
 // access returns what the CLI of the attempt reaches of this host from a

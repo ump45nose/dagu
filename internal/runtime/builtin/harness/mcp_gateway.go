@@ -237,7 +237,7 @@ func (e *harnessExecutor) startAttemptGateway(ctx context.Context, cfg providerC
 		}
 	}()
 	var servers []agentcli.Server
-	secrets := runSecrets(ctx)
+	secrets := append(runSecrets(ctx), e.attemptSecrets...)
 	if e.step.HarnessMCPServers != nil {
 		listener, closeGateway, err := e.openGateway(ctx, e.step.HarnessMCPServers, nil, cfg.cli, nil, stepLog)
 		if err != nil {

@@ -496,6 +496,9 @@ func (a *agentHarness) prepare(ctx context.Context, cfg providerConfig, text att
 			a.closeAttempt(ctx, at)
 		}
 	}()
+	if at.key != nil {
+		secrets = append(secrets, at.key.value)
+	}
 	if at.conn != nil {
 		secrets = append(secrets, at.conn.relay.Secret())
 	} else if at.usage = startUsageReceiver(ctx, at.cfg, at.stepLog); at.usage != nil {

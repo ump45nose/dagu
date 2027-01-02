@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dagucloud/dagu/v3/internal/agentkey"
 	"github.com/dagucloud/dagu/v3/internal/agentsession"
 	"github.com/dagucloud/dagu/v3/internal/connection/identity"
 	"github.com/dagucloud/dagu/v3/internal/dagrun"
@@ -44,6 +45,8 @@ type NamespaceStores struct {
 	NodeInventory            inventory.Store
 	TrustedHostKeys          runctx.TrustedHostKeys
 	AgentSessionCleanupQueue *agentsession.CleanupQueue
+	// AgentKeys keeps the keys of the namespace's agents. Nil keeps none.
+	AgentKeys agentkey.Store
 	// EventService records the events of the namespace's runs.
 	EventService *eventstore.Service
 	// IdentitySigner signs the identity tokens of the runs on workers (Spec

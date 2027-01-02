@@ -527,7 +527,7 @@ func TestAgentRunNeedsAConnection(t *testing.T) {
 	for name, tc := range map[string]struct{ yaml, want string }{
 		"other CLI": {
 			yaml: "steps:\n  - id: s\n    action: agent.run\n    with: { provider: droid, prompt: hi }\n",
-			want: "field 'steps.s.with.connection': " + required + "cannot run droid on its own sign-in; set connection, or llm.connection of the DAG",
+			want: "field 'steps.s.with.connection': " + required + "cannot run droid on its own sign-in or its agent key; set connection, or llm.connection of the DAG",
 		},
 		"handler": {
 			yaml: "steps:\n  - run: echo\nhandler_on:\n  exit:\n    action: agent.run\n    with: { provider: droid, prompt: hi }\n",

@@ -21,6 +21,7 @@ import (
 
 	"github.com/dagucloud/dagu/v3/api/v1"
 	"github.com/dagucloud/dagu/v3/internal/a2apub"
+	"github.com/dagucloud/dagu/v3/internal/agentkey"
 	"github.com/dagucloud/dagu/v3/internal/audit"
 	"github.com/dagucloud/dagu/v3/internal/auth"
 	"github.com/dagucloud/dagu/v3/internal/backfill"
@@ -149,6 +150,7 @@ type API struct {
 	viewStore            view.Store
 	inventoryStore       inventory.Store
 	hostKeyStore         inventory.HostKeyStore
+	agentKeyStore        agentkey.Store
 	workerNodeStore      inventory.WorkerNodeStore
 	licenseManager       *license.Manager
 	publicWebhookStore   publicwebhook.Store
@@ -463,6 +465,14 @@ func WithInventoryStore(store inventory.Store) APIOption {
 func WithHostKeyStore(store inventory.HostKeyStore) APIOption {
 	return func(a *API) {
 		a.hostKeyStore = store
+	}
+}
+
+// WithAgentKeyStore returns an APIOption that sets the store of the keys of
+// agents.
+func WithAgentKeyStore(store agentkey.Store) APIOption {
+	return func(a *API) {
+		a.agentKeyStore = store
 	}
 }
 
@@ -1048,10 +1058,11 @@ func (a *API) loadOpenAPISpec(ctx context.Context) (*openapi3.T, error) {
 	return &swagger, nil
 }
 
-// credentialWriteOperations are the operations whose body can hold a
-// connection's credential. The loaded document spells an operation ID
-// with its first letter in upper case, so they are compared without case.
-var credentialWriteOperations = []string{"createConnection", "updateConnection"}
+// credentialWriteOperations are the operations whose body can hold the
+// credential of a connection or the key of an agent. The loaded document
+// spells an operation ID with its first letter in upper case, so they are
+// compared without case.
+var credentialWriteOperations = []string{"createConnection", "updateConnection", "setAgentKey"}
 
 func isCredentialWrite(op *openapi3.Operation) bool {
 	return slices.ContainsFunc(credentialWriteOperations, func(id string) bool { return strings.EqualFold(id, op.OperationID) })

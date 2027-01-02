@@ -151,6 +151,7 @@ func openCoordinatorStores(ctx context.Context, cfg *config.Config, name string,
 		SecretStore:              namespace.SecretStore(ctx),
 		ProfileStore:             namespace.ProfileStore(ctx),
 		AgentSessionCleanupQueue: runs.AgentSessionCleanupQueue,
+		AgentKeys:                namespace.AgentKeyStore(),
 		EventService:             newEventService(ctx, cfg, namespace.Paths.EventStoreDir),
 		IdentitySigner:           runs.IdentitySigner(),
 		// A library DAG reads the skills of the namespace that runs it.

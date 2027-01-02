@@ -246,12 +246,13 @@ With no connection from either place:
 
 - `claude` and `codex` run on the sign-in that the CLI has on the host.
   [Spec 093](093-model-connections.md#the-own-sign-in-with-agentrun) defines what such a step needs.
-- Any other driven provider and `aider` fail validation with `connection_required`. So do `claude` and
-  `codex` in a sandbox.
+- Any other driven provider and `aider` fail validation with `connection_required`. This includes `copilot`
+  and `droid`, also when they have an [agent key](067-harness.md#agent-keys), and `claude` and `codex` in a
+  sandbox.
 
-Every other provider always runs on its own sign-in on the host. Where the configuration sets
-`ai.require_connections: true`, a step on an own sign-in fails with `connection_required` before the run
-starts.
+Every other provider always runs on its own sign-in, which for `amp` can be its agent key. Where the
+configuration sets `ai.require_connections: true`, a step on an own sign-in fails with
+`connection_required` before the run starts.
 
 ## Prompt and other text
 
@@ -782,7 +783,8 @@ replace what the CLI reports, because the CLI often reports only a general error
 An agent node on a worker behaves as in a local run, with these differences.
 
 **The model key** stays on the coordinator, which sends the model requests. A provider that uses its
-own sign-in needs that sign-in on the worker.
+own sign-in needs that sign-in on the worker, unless it has an
+[agent key](107-connections.md#keys-of-agents-on-a-worker).
 
 **Skills** come from the coordinator. The worker needs no copy of the skills directory.
 

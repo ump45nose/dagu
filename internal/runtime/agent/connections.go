@@ -51,17 +51,21 @@ func NewStoreConnectionChecker(
 	locks connection.Locks,
 	catalogLocks connection.CatalogLocks,
 	onStatusChange func(context.Context, broker.StatusChange),
+	opts ...CheckerOption,
 ) ConnectionChecker {
-	return &storeConnectionChecker{open: open, locks: locks, catalogLocks: catalogLocks, onStatusChange: onStatusChange}
+	return &storeConnectionChecker{
+		open: open, locks: locks, catalogLocks: catalogLocks, onStatusChange: onStatusChange,
+		agentKeySource: newAgentKeySource(opts),
+	}
 }
 
 // NewDisabledConnectionChecker returns a checker that refuses every
 // connection a run declares, with connection.ErrDisabled.
-func NewDisabledConnectionChecker() ConnectionChecker {
-	return disabledConnectionChecker{}
+func NewDisabledConnectionChecker(opts ...CheckerOption) ConnectionChecker {
+	return disabledConnectionChecker{agentKeySource: newAgentKeySource(opts)}
 }
 
-type disabledConnectionChecker struct{}
+type disabledConnectionChecker struct{ agentKeySource }
 
 func (disabledConnectionChecker) CheckConnection(_ context.Context, _ string, ref ir.ConnectionRef) error {
 	return fmt.Errorf("connection %q: %w", ref.Name, connection.ErrDisabled)
@@ -97,6 +101,7 @@ func (r refusedConnections) Account(context.Context, *connection.Connection) (st
 // storeConnectionChecker opens its store on first use, so a run whose DAG
 // declares no connection reads no connection file.
 type storeConnectionChecker struct {
+	agentKeySource
 	open           func() (connection.Store, error)
 	locks          connection.Locks
 	catalogLocks   connection.CatalogLocks

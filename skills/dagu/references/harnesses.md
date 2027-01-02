@@ -290,6 +290,21 @@ steps:
 
 See the AI Steps section of `references/steptypes.md` for protocols, errors, and `llm.connection`. For a coding agent limited to the tools the step names, use `agent.run` instead.
 
+## Agent Keys
+
+Dagu can keep the key that the vendor of a CLI issues for use without a person, one for each agent of a namespace, and give it to the CLI in every step that runs the agent, on the host, in a sandbox, and on a worker. A person sets it with `dagu agent set-key <name>`; `dagu agent list` tells which agents have one. The YAML of the step does not change, and no key belongs in it.
+
+| Agent | Variable that the CLI gets | Key to create |
+|---|---|---|
+| `amp` | `AMP_API_KEY` | An access token from https://ampcode.com/settings/security#access-token |
+| `copilot` | `COPILOT_GITHUB_TOKEN` | A fine-grained GitHub personal access token with the account permission "Copilot Requests"; a classic token (`ghp_`) is refused |
+| `droid` | `FACTORY_API_KEY` | An API key from https://app.factory.ai/settings/api-keys |
+
+- Each attempt uses the first it has of: its `connection`; a credential variable of the CLI that the workflow sets, such as `env: [COPILOT_GITHUB_TOKEN: ...]`; the key of the agent; the login that the CLI finds by itself. For `copilot`, `GH_TOKEN`, `GITHUB_TOKEN`, `COPILOT_PROVIDER_BASE_URL`, and `COPILOT_PROVIDERS_CONFIG` count as such a variable too.
+- No other CLI takes a key, `cursor` and `kiro` included: set the variable of the vendor on the step from a secret. An entry of `harnesses` takes none either, whatever its name.
+- In `agent.run`, only `amp` uses its key; `copilot` and `droid` need a model connection. A step in a container gets no key, and `ai.require_connections: true` refuses a step that would use one.
+- The logs mask the key, and only the process of the CLI gets it, but the agent can read it. Give a step that works on untrusted text a model connection instead.
+
 ## MCP Servers
 
 `with.mcp_servers` gives a `claude` step, or a step of a local ACP agent (`protocol: acp`, stdio, advertising HTTP MCP support), the MCP servers of `mcp` connections, or of inline entries with `name` and `url`, through Dagu's MCP gateway, in a local run, and for `claude` also on a worker (a local ACP agent runs only locally). The visual editor does not edit it on `harness.run`; set it in YAML:

@@ -812,6 +812,8 @@ Dagu copies no sign-in and no configuration of a CLI from the host. A CLI gets a
 of these ways:
 
 - **An API key** in the variables of the step.
+- **An [agent key](067-harness.md#agent-keys)**, which Dagu keeps for an agent of the namespace. It comes before a
+  sign-in in the sandbox.
 - **A model connection**, whose key [stays on the host](#model-connections-and-mcp-servers). A
   [driven provider](091-agent-node.md#driven-providers) of `agent.run` always uses one in a sandbox.
 - **A namespace sign-in.** A person signs `claude` or `codex` in once, and the `harness.run` steps of a

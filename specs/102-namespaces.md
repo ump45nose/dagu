@@ -120,7 +120,7 @@ The other examples in this spec use this server.
 | --- | --- | --- |
 | DAGs | DAG files, DAG settings, suspended DAGs, pins, saved views | The library |
 | Runs | Runs, run events, logs, artifacts, DAG state, recordings of steps, browser profiles, backfills, incidents | |
-| Settings | Base config, secrets, profiles, notification channels and routes, incident policies and providers, connections | Notification settings, OAuth apps, business calendars |
+| Settings | Base config, secrets, profiles, notification channels and routes, incident policies and providers, connections, [agent keys](067-harness.md#agent-keys) | Notification settings, OAuth apps, business calendars |
 | Queues | Every queue that `config.yaml` does not define | The queues that `config.yaml` defines |
 | Content | Wiki, skills, A2A publishing files | |
 | Git | Git sync settings and sync state | |
@@ -1426,7 +1426,7 @@ request addresses the default namespace.
 | --- | --- |
 | DAGs, runs, artifacts, search, saved views, backfills, incidents | Yes |
 | Queues | Yes. They answer the queues of the namespace and those in `config.yaml` |
-| Base config, secrets, profiles, connections, notification channels, notification routes, incident policies, incident providers | Yes |
+| Base config, secrets, profiles, connections, agent keys, notification channels, notification routes, incident policies, incident providers | Yes |
 | Wiki, skills, git sync, files of the DAG directory, webhooks of DAGs | Yes |
 | Nodes, node inventories, trusted host keys | Yes |
 | Users, API keys, service accounts, sign-in | No |

@@ -67,6 +67,8 @@ tags:
     description: "Secret registry operations of a namespace"
   - name: "connections"
     description: "OAuth apps and connections: accounts that steps use by name"
+  - name: "agents"
+    description: "Agents and their keys: logins of agent CLIs that steps use by name"
   - name: "profiles"
     description: "Runtime profile operations for managed environment variables and secrets"
   - name: "views"
@@ -16980,6 +16982,63 @@ paths:
         default:
           $ref: "#/components/responses/ConnectionError"
 
+  /agents:
+    get:
+      summary: "List agents"
+      description: "Lists the agents whose key this server can keep, in name order, and tells which of them have one. An agent is a name for an agent CLI and one login. Needs viewer or above in the namespace."
+      operationId: "listAgents"
+      tags:
+        - "agents"
+      parameters:
+        - $ref: "#/components/parameters/RemoteNode"
+        - $ref: "#/components/parameters/NamespaceSelector"
+      responses:
+        "200":
+          description: "Agents"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentListResponse"
+        default:
+          $ref: "#/components/responses/ConnectionError"
+
+  /agents/{agentName}/key:
+    parameters:
+      - $ref: "#/components/parameters/AgentName"
+      - $ref: "#/components/parameters/RemoteNode"
+    put:
+      summary: "Set the key of an agent"
+      description: "Stores the key that the vendor of the agent's CLI issued, encrypted, in place of the one that the agent has. A step of the namespace that runs the agent without a connection or a credential of its own gives it to the process of the CLI. No vendor is called, so a wrong key fails a step later. Needs manager or above in the namespace. A body over 1 MiB is refused with 413."
+      operationId: "setAgentKey"
+      tags:
+        - "agents"
+      parameters:
+        - $ref: "#/components/parameters/NamespaceSelector"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetAgentKeyRequest"
+      responses:
+        "204":
+          description: "Key set"
+        default:
+          $ref: "#/components/responses/ConnectionError"
+    delete:
+      summary: "Remove the key of an agent"
+      description: "Deletes the key here, and the steps of the agent run on the login that its CLI has. The key stays valid at its vendor until it is revoked there. Needs manager or above in the namespace."
+      operationId: "deleteAgentKey"
+      tags:
+        - "agents"
+      parameters:
+        - $ref: "#/components/parameters/NamespaceSelector"
+      responses:
+        "204":
+          description: "Key removed"
+        default:
+          $ref: "#/components/responses/ConnectionError"
+
   /connection-attention:
     get:
       summary: "Count the connections that need attention"
@@ -18132,6 +18191,14 @@ components:
     ConnectionName:
       name: name
       in: path
+      required: true
+      schema:
+        type: string
+
+    AgentName:
+      name: agentName
+      in: path
+      description: "Name of the agent, as a step names it in provider"
       required: true
       schema:
         type: string
@@ -30451,6 +30518,49 @@ components:
             $ref: "#/components/schemas/Connection"
         pagination:
           $ref: "#/components/schemas/Pagination"
+
+    AgentListResponse:
+      type: object
+      required:
+        - agents
+      properties:
+        agents:
+          type: array
+          items:
+            $ref: "#/components/schemas/Agent"
+
+    Agent:
+      type: object
+      description: "An agent whose key this server can keep. It never holds the key."
+      required:
+        - name
+        - cli
+        - keyVariable
+      properties:
+        name:
+          type: string
+          description: "The name that a step gives in provider."
+        cli:
+          type: string
+          description: "The name of the agent CLI that the agent runs."
+        keyVariable:
+          type: string
+          description: "The environment variable in which the CLI gets the key. A step that sets it itself uses its own value."
+        keySetAt:
+          type: string
+          format: date-time
+          description: "When the key was set. Absent when this server keeps none for the agent."
+
+    SetAgentKeyRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - key
+      properties:
+        key:
+          type: string
+          writeOnly: true
+          description: "The key. It is stored encrypted and never returned. At most 8192 bytes of printable ASCII with no space."
 
     CreateNotificationConnectionRequest:
       type: object

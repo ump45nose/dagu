@@ -4,13 +4,21 @@
 package coordinator
 
 import (
+	"context"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/dagucloud/dagu/v3/internal/agentkey"
 	"github.com/dagucloud/dagu/v3/internal/connection"
 	"github.com/dagucloud/dagu/v3/internal/dispatch"
 	"github.com/dagucloud/dagu/v3/internal/ir"
+	"github.com/dagucloud/dagu/v3/internal/persis"
+	"github.com/dagucloud/dagu/v3/internal/persis/store"
+	"github.com/dagucloud/dagu/v3/internal/persis/testutil"
 	"github.com/dagucloud/dagu/v3/internal/proto/convert"
+	"github.com/dagucloud/dagu/v3/internal/queue"
 	"github.com/dagucloud/dagu/v3/internal/spec"
 	coordinatorv1 "github.com/dagucloud/dagu/v3/proto/coordinator/v1"
 	"github.com/stretchr/testify/assert"
@@ -43,7 +51,7 @@ func TestTaskNeedsLoadsWhatAdmissionAccepts(t *testing.T) {
 			task := &coordinatorv1.Task{Target: "needs", QueueName: tc.queue, Definition: tc.prefix + steps}
 			_, err := loadNeedsDAG(t.Context(), task)
 			require.NoError(t, err, name)
-			consumers := loadTaskNeeds(t.Context(), task).connectionConsumers
+			consumers := loadTaskNeeds(t.Context(), task, nil).connectionConsumers
 			assert.Equal(t, want, slices.Contains(consumers, spec.ConnectionConsumerAgentRun), name)
 		}
 	}
@@ -63,7 +71,7 @@ func TestTaskNeedsHold(t *testing.T) {
 		require.NoError(t, err)
 		needs := loadTaskNeeds(t.Context(), &coordinatorv1.Task{
 			Target: "needs", Definition: "steps:\n  - id: deploy\n    run: make\n", PreviousStatus: previous,
-		})
+		}, nil)
 		assert.Equal(t, held, !needs.metByRecord(dispatch.WorkerHeartbeatRecord{}))
 		assert.True(t, needs.metByRecord(dispatch.WorkerHeartbeatRecord{ConnectionConsumers: spec.SupportedConnectionConsumers()}))
 	}
@@ -76,7 +84,7 @@ func TestTaskNeedsLiveRetry(t *testing.T) {
 
 	needs := loadTaskNeeds(t.Context(), &coordinatorv1.Task{
 		Target: "needs", Definition: "steps:\n  - id: deploy\n    run: make\n", LiveRetry: true,
-	})
+	}, nil)
 	assert.False(t, needs.metByRecord(dispatch.WorkerHeartbeatRecord{ConnectionConsumers: []string{spec.ConnectionConsumerHold}}))
 	assert.True(t, needs.metByRecord(dispatch.WorkerHeartbeatRecord{ConnectionConsumers: spec.SupportedConnectionConsumers()}))
 }
@@ -107,7 +115,7 @@ func TestTaskNeedsIdentity(t *testing.T) {
 		task := &coordinatorv1.Task{Target: "needs", Definition: tc.definition, NodeStep: tc.nodeStep}
 		_, err := loadNeedsDAG(t.Context(), task)
 		require.NoError(t, err, name)
-		needs := loadTaskNeeds(t.Context(), task)
+		needs := loadTaskNeeds(t.Context(), task, nil)
 		assert.True(t, needs.metByRecord(dispatch.WorkerHeartbeatRecord{ConnectionConsumers: []string{connection.ConsumerIdentity}}), name)
 		assert.Equal(t, tc.want, !needs.metByRecord(dispatch.WorkerHeartbeatRecord{}), name)
 	}
@@ -130,9 +138,82 @@ func TestTaskNeedsSandbox(t *testing.T) {
 		task := &coordinatorv1.Task{Target: "needs", Definition: definition, NodeStep: tc.nodeStep}
 		_, err := loadNeedsDAG(t.Context(), task)
 		require.NoError(t, err, name)
-		needs := loadTaskNeeds(t.Context(), task)
+		needs := loadTaskNeeds(t.Context(), task, nil)
 		assert.Equal(t, tc.want, slices.Contains(needs.connectionConsumers, spec.ConnectionConsumerSandbox), name)
 		needs.apply(task)
 		assert.False(t, task.NeedsConnectionTokens, name)
 	}
+}
+
+// keptAgentKeys keeps a key for each agent that it names.
+type keptAgentKeys struct {
+	agentkey.Store
+	agents []string
+}
+
+func (k keptAgentKeys) List(context.Context) ([]agentkey.Key, error) {
+	var keys []agentkey.Key
+	for _, agent := range k.agents {
+		keys = append(keys, agentkey.Key{Agent: agent})
+	}
+	return keys, nil
+}
+
+// unreadableAgentKeys is a store with a record that it cannot read.
+func unreadableAgentKeys(t *testing.T) agentkey.Store {
+	t.Helper()
+	records := testutil.NewMemoryBackend().Collection(persis.CollectionAgentKeys)
+	require.NoError(t, records.Put(t.Context(), &persis.Record{ID: "amp", Data: []byte(`{"agent": 1}`)}))
+	return store.NewAgentKeyStore(records, nil)
+}
+
+// A run goes only to a worker that asks for the key of an agent when Dagu
+// keeps one for an agent that a step of the run, or of a DAG of its file,
+// runs without a connection, and needs no connection token for it. A key that
+// Dagu cannot read counts, since the step has to fail on it.
+func TestTaskNeedsAgentKey(t *testing.T) {
+	t.Parallel()
+
+	const amp = "steps:\n  - id: review\n    action: harness.run\n    with: {provider: amp, prompt: hi}\n"
+	kept := keptAgentKeys{agents: []string{"amp", "copilot"}}
+	for name, tc := range map[string]struct {
+		definition string
+		keys       agentkey.Store
+		want       bool
+	}{
+		"harness.run":   {amp, kept, true},
+		"agent.run":     {strings.Replace(amp, "harness.run", "agent.run", 1), kept, true},
+		"fallback":      {strings.Replace(amp, "{provider: amp,", "{provider: claude, fallback: [{provider: amp}],", 1), kept, true},
+		"local DAG":     {"steps:\n  - id: call\n    action: dag.run\n    with: {dag: review}\n---\nname: review\n" + amp, kept, true},
+		"reference":     {"params:\n  - name: agent\n    default: claude\n" + strings.Replace(amp, "amp", "'${params.agent}'", 1), kept, true},
+		"unreadable":    {amp, unreadableAgentKeys(t), true},
+		"other agent":   {strings.Replace(amp, "amp", "droid", 1), kept, false},
+		"no key":        {amp, keptAgentKeys{}, false},
+		"no store":      {amp, nil, false},
+		"connection":    {strings.Replace(amp, "amp", "copilot, connection: main, model: gpt-5", 1), kept, false},
+		"container":     {amp + "    container: {image: amp}\n", kept, false},
+		"DAG container": {"container: {image: amp}\n" + amp, kept, false},
+		"no agent":      {"steps:\n  - id: build\n    run: make\n", kept, false},
+	} {
+		task := &coordinatorv1.Task{Target: "needs", Definition: tc.definition}
+		_, err := loadNeedsDAG(t.Context(), task)
+		require.NoError(t, err, name)
+		needs := loadTaskNeeds(t.Context(), task, tc.keys)
+		assert.Equal(t, tc.want, slices.Contains(needs.connectionConsumers, spec.ConnectionConsumerAgentKey), name)
+		if tc.want {
+			needs.apply(task)
+			assert.False(t, task.NeedsConnectionTokens, name)
+		}
+	}
+}
+
+// A coordinator refuses a run whose agent has a key that no matching worker
+// asks for, and the run waits for an upgraded worker.
+func TestAgentKeyShortfall(t *testing.T) {
+	t.Parallel()
+
+	old := []dispatch.WorkerHeartbeatRecord{{WorkerID: "old", LastHeartbeatAt: time.Now().UnixMilli()}}
+	refusal := connectionShortfall(old, nil, "", []string{spec.ConnectionConsumerAgentKey})
+	require.ErrorIs(t, refusal, errNoAgentKeyWorkers)
+	assert.Equal(t, queue.NoAgentKeyWorker, queue.RefusedShortfall(refusal))
 }

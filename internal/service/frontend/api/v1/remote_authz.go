@@ -335,6 +335,11 @@ var remoteNodeOperationAccess = map[string]remoteNodeAccess{
 	"CompleteNotificationConnectionAuthorization": remoteNodeAccessDenied,
 	"ConfirmNotificationConnectionAuthorization":  remoteNodeAccessDenied,
 	"FetchNotificationConnectionToken":            remoteNodeAccessDenied,
+
+	// The keys of agents, which each server keeps for itself too.
+	"ListAgents":     remoteNodeAccessDenied,
+	"SetAgentKey":    remoteNodeAccessDenied,
+	"DeleteAgentKey": remoteNodeAccessDenied,
 }
 
 // remoteNodeProfileOperations take a runtime profile in the request body.

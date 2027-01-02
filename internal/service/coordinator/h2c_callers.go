@@ -51,6 +51,7 @@ var workerMethods = map[string]bool{
 	coordinatorv1.CoordinatorService_ResolveRuntimeProfile_FullMethodName:       true,
 	coordinatorv1.CoordinatorService_ResolveNodes_FullMethodName:                true,
 	coordinatorv1.CoordinatorService_ResolveConnectionToken_FullMethodName:      true,
+	coordinatorv1.CoordinatorService_ResolveAgentKey_FullMethodName:             true,
 	coordinatorv1.CoordinatorService_AdmitIdentities_FullMethodName:             true,
 	coordinatorv1.CoordinatorService_MintIdentityToken_FullMethodName:           true,
 	coordinatorv1.CoordinatorService_RelayModelRequest_FullMethodName:           true,

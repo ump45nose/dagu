@@ -1591,6 +1591,11 @@ func TestRemoteNamespaceCommands(t *testing.T) {
 			want:    []string{"GET /connections?namespace=intraday&project=intraday"},
 		},
 		{
+			name: "AgentList", command: Agent, args: []string{"agent", "list"},
+			replies: map[string]any{"GET /agents": map[string]any{"agents": []any{}}},
+			want:    []string{"GET /agents?namespace=intraday&project=intraday"},
+		},
+		{
 			name: "IdentitySetup", command: Identity, args: []string{"identity", "setup", "forecast"},
 			replies: map[string]any{"POST /identity/setup": testIdentitySetup()},
 			want:    []string{"POST /identity/setup?namespace=intraday&project=intraday"},

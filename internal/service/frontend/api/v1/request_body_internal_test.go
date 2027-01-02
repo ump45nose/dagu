@@ -82,8 +82,8 @@ func TestClosedBodyMiddleware(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code, "Content-Type %q", contentType)
 	}
 	// The create and change of a connection or an OAuth app, whose body can
-	// hold a key, and the share of a shared key are closed too, with a
-	// limit of 1 MiB.
+	// hold a key, the share of a shared key, and the key of an agent are
+	// closed too, with a limit of 1 MiB.
 	longKey := strings.Repeat("k", maxConnectionRequestBodyBytes)
 	const appPath = "/api/v1/oauth-apps/00000000-0000-4000-8000-000000000001"
 	for _, req := range []struct {
@@ -99,6 +99,8 @@ func TestClosedBodyMiddleware(t *testing.T) {
 		{http.MethodPost, "/api/v1/oauth-apps", `{"name":"k","provider":"model","keys":"` + value + `"}`, http.StatusBadRequest},
 		{http.MethodPatch, appPath, `{"key":"x","provider":"` + value + `"}`, http.StatusBadRequest},
 		{http.MethodPost, appPath + "/shares", `{"all":true,"everyone":"` + value + `"}`, http.StatusBadRequest},
+		{http.MethodPut, "/api/v1/agents/droid/key", `{"key":"` + longKey + `"}`, http.StatusRequestEntityTooLarge},
+		{http.MethodPut, "/api/v1/agents/droid/key", `{"key":"x","value":"` + value + `"}`, http.StatusBadRequest},
 	} {
 		w := send(req.method, req.path, "application/json", req.body)
 		assert.Equal(t, req.status, w.Code, "%s %s", req.method, req.path)
@@ -180,9 +182,9 @@ func TestConnectionWriteErrorsHoldNoValue(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code, "a skills write without a Content-Type is refused")
 }
 
-// For a connection's create or change, every request the router sends to
-// those operations, also with an escaped character in the connection's
-// name, gets a 400 from strict validation that holds no substring of the
+// For a connection's create or change, and for the key of an agent, every
+// request the router sends to those operations, also with an escaped character
+// in the name, gets a 400 from strict validation that holds no substring of the
 // request body or of the path parameter: it names a field the schema
 // declares and the keyword it broke, and says that an unknown field was
 // sent without naming it.
@@ -224,6 +226,9 @@ func TestStrictValidationQuotesNoRequestText(t *testing.T) {
 			secrets: []string{"987654321987654321", marker}},
 		{name: "EscapedPercentInName", method: http.MethodPatch, path: "/api/v1/connections/docs%25" + marker,
 			body: `{"token":` + number + `}`, want: `field "/token"`,
+			secrets: []string{"987654321987654321", marker}},
+		{name: "AgentKeyType", method: http.MethodPut, path: "/api/v1/agents/" + marker + "/key",
+			body: `{"key":` + number + `}`, want: `field "/key" breaks the schema rule "type"`,
 			secrets: []string{"987654321987654321", marker}},
 	} {
 		w := sendRequest(strict, tt.method, tt.path, "application/json", tt.body)

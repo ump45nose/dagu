@@ -603,6 +603,20 @@ dagu connection apps remove <id|name>
 - `remove` — Removes the connection with its tokens and revokes its refresh token, unless another connection on the server holds the same account and client. Connections on other servers that use the same client, for Google any client of the same Google Cloud project, may lose access. A model connection's key is deleted from the server and stays valid at the provider. Asks first; without a terminal it needs `--yes`
 - `--namespace` — The namespace that owns the connection, as for other commands, also on the server of a remote context. A run uses only its namespace's connections, and a namespace never falls back to another's
 
+### dagu agent
+
+Set the keys that Dagu keeps for the agents of a namespace (Spec 067 "Agent keys"). `agents` is an alias. Every subcommand calls the server's REST API and selects the server and the namespace as `dagu connection` does, and works also with `experimental_connections: false`. No command prints a key. See the Agent Keys section of `references/harnesses.md`.
+
+```sh
+dagu agent list [--namespace <name>]
+dagu agent set-key <name> [--key-stdin] [--namespace <name>]
+dagu agent remove-key <name> [--yes/-y] [--namespace <name>]
+```
+
+- `list` — The agents that take a key: name, CLI, the variable in which the CLI gets the key, and when the key was set, or `none`
+- `set-key` — Sets or replaces the key of an agent. The key comes from the first line of stdin with `--key-stdin`, or is asked for without echo on a terminal; no flag takes it as a value. No vendor is asked, so a wrong key fails the next step of the agent. Needs manager in the namespace
+- `remove-key` — Removes the key after a yes, or with `--yes`, which it needs without a terminal. The steps of the agent then run on the login that the CLI has. The key stays valid at its vendor until it is revoked there
+
 ### dagu identity
 
 Make AWS, Google Cloud, Azure, Vault, or another OIDC service trust the server's DAGs, and manage the keys that sign their tokens (Spec 116). Every subcommand asks the running server, as `dagu connection` does. To sign a token, the server must be connected to Dagu Cloud with an online license, for which the free plan is enough. No command prints a token or a private key. `references/identity.md` covers `identity` in a DAG

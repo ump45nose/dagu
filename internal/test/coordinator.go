@@ -99,6 +99,9 @@ func SetupCoordinator(t *testing.T, opts ...HelperOption) *Coordinator {
 	require.NoError(t, err)
 	cfg.NodeInventory, cfg.TrustedHostKeys = inventories, hostKeys
 	serverStores := file.NewServerStores(helper.Config)
+	settings, err := file.NewNamespaceSettings(helper.Config, serverStores, namespace.DefaultName)
+	require.NoError(t, err)
+	cfg.AgentKeys = settings.AgentKeyStore()
 	cfg.ConnectionStore, err = serverStores.ConnectionStore()
 	require.NoError(t, err)
 	tokens, err := broker.New(broker.Config{Store: cfg.ConnectionStore, Locks: serverStores.ConnectionLocks()})

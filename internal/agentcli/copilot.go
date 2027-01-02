@@ -5,6 +5,7 @@ package agentcli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -60,7 +61,25 @@ func init() {
 			NotSignedIn: "No authentication information found.",
 			KeyEnv:      "COPILOT_GITHUB_TOKEN",
 		},
+		// https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli:
+		// the variable takes precedence over the other tokens, which
+		// override a stored login.
+		AgentKey: &AgentKey{
+			Env:         "COPILOT_GITHUB_TOKEN",
+			TokenEnv:    []string{"GH_TOKEN", "GITHUB_TOKEN"},
+			ProviderEnv: []string{"COPILOT_PROVIDER_BASE_URL", "COPILOT_PROVIDERS_CONFIG"},
+			Check:       checkCopilotKey,
+		},
 	})
+}
+
+// checkCopilotKey refuses a classic personal access token of GitHub, which
+// copilot ignores: it runs on its stored login then.
+func checkCopilotKey(key string) error {
+	if strings.HasPrefix(key, "ghp_") {
+		return errors.New(`copilot ignores a classic personal access token (ghp_); create a fine-grained one with the account permission "Copilot Requests"`)
+	}
+	return nil
 }
 
 // copilotRelease is the Linux builds of copilot that GitHub publishes, with

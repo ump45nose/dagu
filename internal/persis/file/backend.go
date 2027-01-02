@@ -142,6 +142,7 @@ func namespaceCollectionSpecs(p config.NamespacePaths) map[string]collectionSpec
 	settings := func(name string) string { return filepath.Join(p.SettingsDir, name) }
 	other := func(name string) string { return filepath.Join(p.OtherStateDir, name) }
 	return map[string]collectionSpec{
+		persis.CollectionAgentKeys:            {dir: settings("agent-keys"), indented: true},
 		persis.CollectionAgentSessionCleanups: {dir: other("agent-session-cleanups")},
 		persis.CollectionDAGPins:              {dir: other("dag-pins"), indented: true},
 		persis.CollectionDAGSettings:          {dir: other("dag-settings"), indented: true},

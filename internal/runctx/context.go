@@ -119,6 +119,7 @@ type Context struct {
 	IdentitySource       identity.Source     // Mints the identity tokens of the run's steps (Spec 116), or nil
 	ModelGateway         ModelGateway        // Gateway of the model connections, in a local run (Spec 094)
 	MCPGateway           MCPGateway          // Gateway of the MCP servers of mcp_servers, in a local run (Spec 095)
+	AgentKeys            AgentKeys           // Keys of the agents of the run's namespace (Spec 067), or nil
 	Node                 *cmnvalue.BoundNode // The node a bound run reads as ${node.*} (RFC 013)
 	RedirectRoot         RedirectRoot
 	// SecretValues, when non-nil, holds the secret values the run resolved
@@ -888,6 +889,21 @@ func (e *MCPCallError) Error() string { return string(e.Outcome) + ": " + e.Text
 func WithMCPGateway(gateway MCPGateway) ContextOption {
 	return func(o *contextOptions) {
 		o.MCPGateway = gateway
+	}
+}
+
+// AgentKeys gives a run the keys that Dagu keeps for the agents of its
+// namespace (Spec 067, "Agent keys").
+type AgentKeys interface {
+	// AgentKey returns the key of agent, which runs the built-in CLI cli, or
+	// "" when Dagu keeps none. On an error, the agent can have one.
+	AgentKey(ctx context.Context, agent, cli string) (string, error)
+}
+
+// WithAgentKeys sets where the run's steps get the keys of their agents.
+func WithAgentKeys(keys AgentKeys) ContextOption {
+	return func(o *contextOptions) {
+		o.AgentKeys = keys
 	}
 }
 

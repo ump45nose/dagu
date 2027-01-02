@@ -57,13 +57,14 @@ func (c *Context) runtimeStores() executionStores {
 	if inventories != nil {
 		stores.Nodes = inventory.NewNamespaceNodes(inventories, c.runtimeWorkerNodeStore())
 	}
+	agentKeys := agent.WithAgentKeys(c.settings.AgentKeyStore())
 	switch {
 	case !c.Config.ConnectionsEnabled:
-		stores.Connections = agent.NewDisabledConnectionChecker()
+		stores.Connections = agent.NewDisabledConnectionChecker(agentKeys)
 	case c.serverStores != nil:
 		recorder := c.connectionStatusRecorder(eventstore.SourceServiceCLI)
 		stores.Connections = agent.NewStoreConnectionChecker(c.serverStores.ConnectionStore, c.serverStores.ConnectionLocks(),
-			c.serverStores.ConnectionCatalogLocks(), recorder.Record)
+			c.serverStores.ConnectionCatalogLocks(), recorder.Record, agentKeys)
 	}
 	if c.namespaceStores != nil {
 		stores.NewIdentitySource = c.namespaceStores.IdentitySigner().Source

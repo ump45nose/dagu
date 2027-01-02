@@ -788,7 +788,7 @@ DAG does not show the test.
 | Files that `stdout` and `stderr` of a step name | In the case directory. A real step writes them to their usual place, but a real handler does not. |
 | Mails of `mail_on` and `mail_on_error` | Not sent. A test can [check them](#notifications). |
 | Traces of `otel` | Not sent. |
-| Secrets and connections | Not read. See [Secrets](#secrets) and [Real steps](#real-steps). |
+| Secrets, connections and [agent keys](067-harness.md#agent-keys) | Not read. See [Secrets](#secrets) and [Real steps](#real-steps). |
 | `container` and `ssh` of the DAG, `tools`, `resources`, and a missing `working_dir` | Set up only when the case has a real step. |
 
 So a case without a real step writes nothing to the folder of the DAG, and needs no container runtime or tools on

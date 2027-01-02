@@ -49,6 +49,7 @@ const (
 	CoordinatorService_ResolveRuntimeProfile_FullMethodName       = "/coordinator.v1.CoordinatorService/ResolveRuntimeProfile"
 	CoordinatorService_ResolveNodes_FullMethodName                = "/coordinator.v1.CoordinatorService/ResolveNodes"
 	CoordinatorService_ResolveConnectionToken_FullMethodName      = "/coordinator.v1.CoordinatorService/ResolveConnectionToken"
+	CoordinatorService_ResolveAgentKey_FullMethodName             = "/coordinator.v1.CoordinatorService/ResolveAgentKey"
 	CoordinatorService_AdmitIdentities_FullMethodName             = "/coordinator.v1.CoordinatorService/AdmitIdentities"
 	CoordinatorService_MintIdentityToken_FullMethodName           = "/coordinator.v1.CoordinatorService/MintIdentityToken"
 	CoordinatorService_RelayModelRequest_FullMethodName           = "/coordinator.v1.CoordinatorService/RelayModelRequest"
@@ -147,6 +148,9 @@ type CoordinatorServiceClient interface {
 	// check_only the binding alone. Used by workers that cannot read the
 	// coordinator's connection store.
 	ResolveConnectionToken(ctx context.Context, in *ResolveConnectionTokenRequest, opts ...grpc.CallOption) (*ResolveConnectionTokenResponse, error)
+	// ResolveAgentKey answers the key that Dagu keeps for an agent that the DAG
+	// of a run on a worker runs (Spec 067).
+	ResolveAgentKey(ctx context.Context, in *ResolveAgentKeyRequest, opts ...grpc.CallOption) (*ResolveAgentKeyResponse, error)
 	// AdmitIdentities fails when a run on a worker cannot get a token of an
 	// identity that its DAG uses (Spec 116). It comes before the run's first
 	// secret and step, and readies the server's keys for the verifiers.
@@ -522,6 +526,16 @@ func (c *coordinatorServiceClient) ResolveConnectionToken(ctx context.Context, i
 	return out, nil
 }
 
+func (c *coordinatorServiceClient) ResolveAgentKey(ctx context.Context, in *ResolveAgentKeyRequest, opts ...grpc.CallOption) (*ResolveAgentKeyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResolveAgentKeyResponse)
+	err := c.cc.Invoke(ctx, CoordinatorService_ResolveAgentKey_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *coordinatorServiceClient) AdmitIdentities(ctx context.Context, in *AdmitIdentitiesRequest, opts ...grpc.CallOption) (*AdmitIdentitiesResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AdmitIdentitiesResponse)
@@ -831,6 +845,9 @@ type CoordinatorServiceServer interface {
 	// check_only the binding alone. Used by workers that cannot read the
 	// coordinator's connection store.
 	ResolveConnectionToken(context.Context, *ResolveConnectionTokenRequest) (*ResolveConnectionTokenResponse, error)
+	// ResolveAgentKey answers the key that Dagu keeps for an agent that the DAG
+	// of a run on a worker runs (Spec 067).
+	ResolveAgentKey(context.Context, *ResolveAgentKeyRequest) (*ResolveAgentKeyResponse, error)
 	// AdmitIdentities fails when a run on a worker cannot get a token of an
 	// identity that its DAG uses (Spec 116). It comes before the run's first
 	// secret and step, and readies the server's keys for the verifiers.
@@ -998,6 +1015,9 @@ func (UnimplementedCoordinatorServiceServer) ResolveNodes(context.Context, *Reso
 }
 func (UnimplementedCoordinatorServiceServer) ResolveConnectionToken(context.Context, *ResolveConnectionTokenRequest) (*ResolveConnectionTokenResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ResolveConnectionToken not implemented")
+}
+func (UnimplementedCoordinatorServiceServer) ResolveAgentKey(context.Context, *ResolveAgentKeyRequest) (*ResolveAgentKeyResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ResolveAgentKey not implemented")
 }
 func (UnimplementedCoordinatorServiceServer) AdmitIdentities(context.Context, *AdmitIdentitiesRequest) (*AdmitIdentitiesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method AdmitIdentities not implemented")
@@ -1523,6 +1543,24 @@ func _CoordinatorService_ResolveConnectionToken_Handler(srv interface{}, ctx con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CoordinatorService_ResolveAgentKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResolveAgentKeyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CoordinatorServiceServer).ResolveAgentKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CoordinatorService_ResolveAgentKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CoordinatorServiceServer).ResolveAgentKey(ctx, req.(*ResolveAgentKeyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _CoordinatorService_AdmitIdentities_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AdmitIdentitiesRequest)
 	if err := dec(in); err != nil {
@@ -1887,6 +1925,10 @@ var CoordinatorService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ResolveConnectionToken",
 			Handler:    _CoordinatorService_ResolveConnectionToken_Handler,
+		},
+		{
+			MethodName: "ResolveAgentKey",
+			Handler:    _CoordinatorService_ResolveAgentKey_Handler,
 		},
 		{
 			MethodName: "AdmitIdentities",

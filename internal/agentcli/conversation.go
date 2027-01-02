@@ -253,17 +253,25 @@ func envValue(env []string, key string) string {
 
 // firstEnv returns the first of the variables keys that env sets, and its
 // value, or "" for both when env sets none. In env, a later entry replaces an
-// earlier one. Windows reads the name in any letter case.
+// earlier one.
 func firstEnv(env []string, keys ...string) (string, string) {
 	for _, key := range keys {
 		for _, entry := range slices.Backward(env) {
 			name, value, ok := strings.Cut(entry, "=")
-			if ok && (name == key || runtime.GOOS == "windows" && strings.EqualFold(name, key)) {
+			if ok && isVariable(name, key) {
 				return key, value
 			}
 		}
 	}
 	return "", ""
+}
+
+// isVariable reports whether name is the name of one of the variables vars.
+// Windows reads the name of a variable in any letter case.
+func isVariable(name string, vars ...string) bool {
+	return slices.ContainsFunc(vars, func(v string) bool {
+		return v == name || runtime.GOOS == "windows" && strings.EqualFold(v, name)
+	})
 }
 
 // regularFiles returns the slash paths of the regular files under root in

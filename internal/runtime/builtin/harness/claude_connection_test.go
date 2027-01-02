@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -74,10 +75,10 @@ if [ -f "$OUT/stderr" ]; then cat "$OUT/stderr" >&2; fi
 exit "$(cat "$OUT/exit")"
 `
 
-// fakeCLIDirs holds, for each CLI of testCLIs, a folder with only its fake
-// CLI. TestMain writes them before any test starts: a child that another
-// test forks while a test writes an executable can hold the file open for
-// writing, and then starting it fails with "text file busy".
+// fakeCLIDirs holds, for each CLI of testCLIs and keyCLIs, a folder with only
+// its fake CLI. TestMain writes them before any test starts: a child that
+// another test forks while a test writes an executable can hold the file open
+// for writing, and then starting it fails with "text file busy".
 var fakeCLIDirs = map[string]string{}
 
 func TestMain(m *testing.M) {
@@ -86,10 +87,14 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	scripts := maps.Clone(keyCLIs)
 	for name := range testCLIs {
+		scripts[name] = fakeCLI
+	}
+	for name, script := range scripts {
 		dir := filepath.Join(root, name)
 		if err = os.Mkdir(dir, 0o750); err == nil {
-			err = os.WriteFile(filepath.Join(dir, name), []byte(fakeCLI), 0o755)
+			err = os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755)
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

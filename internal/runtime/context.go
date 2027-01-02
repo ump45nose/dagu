@@ -34,6 +34,8 @@ type (
 	ModelGateway = runctx.ModelGateway
 	// MCPGateway reaches the MCP servers of a run's steps.
 	MCPGateway = runctx.MCPGateway
+	// AgentKeys gives the keys of the agents of a run's namespace.
+	AgentKeys = runctx.AgentKeys
 	// MCPAttempt is the MCP gateway of one attempt of a step.
 	MCPAttempt = runctx.MCPAttempt
 	// MCPResult is an MCP server's answer to a tool call of the gateway.
@@ -165,6 +167,8 @@ var (
 	WithModelGateway = runctx.WithModelGateway
 	// WithMCPGateway sets the gateway of the MCP servers of the run's steps.
 	WithMCPGateway = runctx.WithMCPGateway
+	// WithAgentKeys sets where the run's steps get the keys of their agents.
+	WithAgentKeys = runctx.WithAgentKeys
 	// WithSkillsDir sets the skills directory of the run's namespace.
 	WithSkillsDir = runctx.WithSkillsDir
 	// WithSkillFiles sets the source of the files of the run's skills.

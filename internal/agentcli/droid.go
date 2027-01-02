@@ -61,6 +61,9 @@ func init() {
 			Unattended: map[string]any{"skip-permissions-unsafe": true},
 			Permission: Refusal{"skippermissionsunsafe", "auto"},
 		},
+		// https://docs.factory.com/remote-control: droid uses the key even
+		// if someone is also logged in on the computer.
+		AgentKey: &AgentKey{Env: "FACTORY_API_KEY"},
 	})
 }
 

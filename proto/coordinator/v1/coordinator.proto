@@ -101,6 +101,10 @@ service CoordinatorService {
   // coordinator's connection store.
   rpc ResolveConnectionToken (ResolveConnectionTokenRequest) returns (ResolveConnectionTokenResponse);
 
+  // ResolveAgentKey answers the key that Dagu keeps for an agent that the DAG
+  // of a run on a worker runs (Spec 067).
+  rpc ResolveAgentKey (ResolveAgentKeyRequest) returns (ResolveAgentKeyResponse);
+
   // AdmitIdentities fails when a run on a worker cannot get a token of an
   // identity that its DAG uses (Spec 116). It comes before the run's first
   // secret and step, and readies the server's keys for the verifiers.
@@ -1396,6 +1400,24 @@ message ConnectionBinding {
   repeated string model_protocols = 7; // Protocols a model connection serves; empty for other providers
   string grant = 8;                    // Grant of a connection that the DAG names only in mcp_servers; empty otherwise
   IdentityTarget identity = 9;         // Settings of an identity connection; unset for other providers
+}
+
+// ResolveAgentKeyRequest names an agent that a step of a run on the worker
+// runs without a connection.
+message ResolveAgentKeyRequest {
+  string worker_id = 1;   // Worker currently owning the dispatched attempt
+  string attempt_key = 2; // Active distributed attempt lease key
+  string attempt_id = 3;  // Attempt ID created by the coordinator
+  // Task.claim_token of the attempt, which only the worker the attempt was
+  // dispatched to received. A worker on the peer token must send it.
+  string claim_token = 4;
+  string dag_name = 5; // DAG of the run that asks; empty selects the attempt's DAG
+  string agent = 6;    // Name of the agent, as provider names it
+  string cli = 7;      // CLI that the name runs, which the key must be for
+}
+
+message ResolveAgentKeyResponse {
+  string key = 1; // Empty when Dagu keeps no key for the agent
 }
 
 // AdmitIdentitiesRequest names a run that the worker holds, which may not have

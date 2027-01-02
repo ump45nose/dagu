@@ -531,6 +531,17 @@ func (s *NamespaceSettings) ProfileStore(ctx context.Context) profile.Store {
 	return NewProfileStore(ctx, s.cfg, s.backend.Collection(persis.CollectionProfiles))
 }
 
+// AgentKeyStore opens the keys of the namespace's agents, encrypted with the
+// server's key. Without that key, an agent that has a key fails to read it
+// rather than run as if it had none.
+func (s *NamespaceSettings) AgentKeyStore() *store.AgentKeyStore {
+	enc, err := s.server.Encryptor()
+	if err != nil {
+		enc = nil
+	}
+	return store.NewAgentKeyStore(s.backend.Collection(persis.CollectionAgentKeys), enc)
+}
+
 // HostKeyStore opens the host keys the namespace trusts for its nodes.
 func (s *NamespaceSettings) HostKeyStore() (*store.HostKeyStore, error) {
 	return store.NewHostKeyStore(s.backend.Collection(persis.CollectionHostKeys))

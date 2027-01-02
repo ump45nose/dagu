@@ -1771,7 +1771,7 @@ The table of the built-in agent CLIs in the AI Steps section gives the keys that
 
 The agent runs as the Dagu user and can read Dagu's data directory and any other file that user can read. A DAG tool or later step that runs files the agent changed, such as a test command, runs agent code with the Dagu user's rights and that step's secrets, and so does another run of the same files. Run such a check inside the agent step, or under an isolation of its own, such as a container that sees only a copy of the files.
 
-`agent.run` steps also run on workers, which need the CLI on their `PATH`. The coordinator relays their model requests and MCP calls, so a worker never holds a key.
+`agent.run` steps also run on workers, which need the CLI on their `PATH`. The coordinator relays their model requests and MCP calls, so a worker never holds the key of a connection. It asks the coordinator for the key that Dagu keeps for an agent (Agent Keys in `references/harnesses.md`), and stores none.
 
 ## harness.run
 

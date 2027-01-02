@@ -6227,6 +6227,56 @@ export interface paths {
         patch: operations["updateConnection"];
         trace?: never;
     };
+    "/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List agents
+         * @description Lists the agents whose key this server can keep, in name order, and tells which of them have one. An agent is a name for an agent CLI and one login. Needs viewer or above in the namespace.
+         */
+        get: operations["listAgents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/{agentName}/key": {
+        parameters: {
+            query?: {
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+            };
+            header?: never;
+            path: {
+                /** @description Name of the agent, as a step names it in provider */
+                agentName: components["parameters"]["AgentName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the key of an agent
+         * @description Stores the key that the vendor of the agent's CLI issued, encrypted, in place of the one that the agent has. A step of the namespace that runs the agent without a connection or a credential of its own gives it to the process of the CLI. No vendor is called, so a wrong key fails a step later. Needs manager or above in the namespace. A body over 1 MiB is refused with 413.
+         */
+        put: operations["setAgentKey"];
+        post?: never;
+        /**
+         * Remove the key of an agent
+         * @description Deletes the key here, and the steps of the agent run on the login that its CLI has. The key stays valid at its vendor until it is revoked there. Needs manager or above in the namespace.
+         */
+        delete: operations["deleteAgentKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/connection-attention": {
         parameters: {
             query?: never;
@@ -13184,6 +13234,27 @@ export interface components {
             connections: components["schemas"]["Connection"][];
             pagination?: components["schemas"]["Pagination"];
         };
+        AgentListResponse: {
+            agents: components["schemas"]["Agent"][];
+        };
+        /** @description An agent whose key this server can keep. It never holds the key. */
+        Agent: {
+            /** @description The name that a step gives in provider. */
+            name: string;
+            /** @description The name of the agent CLI that the agent runs. */
+            cli: string;
+            /** @description The environment variable in which the CLI gets the key. A step that sets it itself uses its own value. */
+            keyVariable: string;
+            /**
+             * Format: date-time
+             * @description When the key was set. Absent when this server keeps none for the agent.
+             */
+            keySetAt?: string;
+        };
+        SetAgentKeyRequest: {
+            /** @description The key. It is stored encrypted and never returned. At most 8192 bytes of printable ASCII with no space. */
+            key: string;
+        };
         CreateNotificationConnectionRequest: {
             /** @description The ID of an oauth2 OAuth app. */
             app: string;
@@ -14204,6 +14275,8 @@ export interface components {
         /** @description name of the remote node */
         RemoteNode: string;
         ConnectionName: string;
+        /** @description Name of the agent, as a step names it in provider */
+        AgentName: string;
         OAuthAppId: string;
         /** @description The session handle that starting the session returned. */
         ConnectionSession: string;
@@ -35657,6 +35730,90 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Connection"];
                 };
+            };
+            default: components["responses"]["ConnectionError"];
+        };
+    };
+    listAgents: {
+        parameters: {
+            query?: {
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the namespace the request addresses, matched without regard to case. Omitted means the default namespace. A namespace the caller cannot see answers 404, as a missing one does. */
+                namespace?: components["parameters"]["NamespaceSelector"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Agents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentListResponse"];
+                };
+            };
+            default: components["responses"]["ConnectionError"];
+        };
+    };
+    setAgentKey: {
+        parameters: {
+            query?: {
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the namespace the request addresses, matched without regard to case. Omitted means the default namespace. A namespace the caller cannot see answers 404, as a missing one does. */
+                namespace?: components["parameters"]["NamespaceSelector"];
+            };
+            header?: never;
+            path: {
+                /** @description Name of the agent, as a step names it in provider */
+                agentName: components["parameters"]["AgentName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAgentKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Key set */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ConnectionError"];
+        };
+    };
+    deleteAgentKey: {
+        parameters: {
+            query?: {
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the namespace the request addresses, matched without regard to case. Omitted means the default namespace. A namespace the caller cannot see answers 404, as a missing one does. */
+                namespace?: components["parameters"]["NamespaceSelector"];
+            };
+            header?: never;
+            path: {
+                /** @description Name of the agent, as a step names it in provider */
+                agentName: components["parameters"]["AgentName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Key removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["ConnectionError"];
         };

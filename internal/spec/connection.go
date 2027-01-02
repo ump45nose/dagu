@@ -63,6 +63,10 @@ const (
 	// ConnectionConsumerLiveRetry is a retry of a step in a child run while the root
 	// run is running, for which a worker also runs the steps that the failure blocked.
 	ConnectionConsumerLiveRetry = "live_retry"
+	// ConnectionConsumerAgentKey is a step that runs an agent for which Dagu keeps
+	// a key, which a worker gets from the coordinator (Spec 067, "Agent keys"). The
+	// coordinator, which holds the keys, adds it to a run.
+	ConnectionConsumerAgentKey = "agent_key"
 )
 
 // agentRunHarnessConsumer is the consumer of an agent.run step whose
@@ -86,12 +90,13 @@ var connectionStepConsumers = map[string]string{
 // it runs ConnectionConsumerMCPServers and the consumer of each such CLI.
 // It runs the turns of chat steps through the coordinator, so it runs
 // ConnectionConsumerChat. It keeps held steps from starting, so it runs
-// ConnectionConsumerHold, and takes ConnectionConsumerLiveRetry.
+// ConnectionConsumerHold, and takes ConnectionConsumerLiveRetry. It asks for
+// the key of an agent, so it runs ConnectionConsumerAgentKey.
 func SupportedConnectionConsumers() []string {
 	consumers := []string{
 		ConnectionConsumerAgentRun, agentRunHarnessConsumer, ConnectionConsumerHTTP, ConnectionConsumerMail, ConnectionConsumerMCP,
 		ConnectionConsumerModel, ConnectionConsumerSecret, ConnectionConsumerMCPServers, ConnectionConsumerChat,
-		ConnectionConsumerHold, ConnectionConsumerLiveRetry,
+		ConnectionConsumerHold, ConnectionConsumerLiveRetry, ConnectionConsumerAgentKey,
 	}
 	for _, cli := range agentcli.All() {
 		consumers = append(consumers, agentRunConsumer(cli.Name, agentcli.Provider{Name: cli.Name, CLI: cli}.Type()))
